@@ -10,6 +10,9 @@ This project adheres to `Semantic Versioning <https://semver.org/>`__.
 Fixed
 ~~~~~
 
+- Let ``PyJWKClient.get_signing_key_from_jwt`` read the ``kid`` of an RFC 7797
+  detached-payload token (``"b64": false``) instead of raising ``DecodeError``
+  (`#1264 <https://github.com/jpadilla/pyjwt/issues/1264>`__).
 - Raise ``InvalidKeyError`` instead of ``UnsupportedAlgorithm`` when an EC
   key uses a curve the cryptography backend doesn't support, and skip the
   P-192 tests on such backends (`#1153 <https://github.com/jpadilla/pyjwt/issues/1153>`__).

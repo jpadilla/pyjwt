@@ -21,11 +21,14 @@ from jwt.jwks_client import _NoRedirectHandler
 from jwt.api_jwk import PyJWK, PyJWKSet
 from jwt.exceptions import (
     DecodeError,
+    InvalidTokenError,
     PyJWKClientConnectionError,
     PyJWKClientError,
     PyJWKSetError,
 )
+from jwt.api_jws import PyJWS
 from jwt.jwk_set_cache import JWKSetCache
+from jwt.utils import base64url_encode
 
 from .utils import crypto_required
 
@@ -342,6 +345,90 @@ class TestPyJWKClient:
                     jwks_client.get_signing_key_from_jwt(token)
 
         assert isinstance(exc.value.__cause__, RecursionError)
+        assert open_mock.call_count == 0
+
+    def test_get_signing_key_from_jwt_detached_payload(self) -> None:
+        secret = b"a-detached-payload-secret-of-32b"
+        jwks = {
+            "keys": [
+                {
+                    "kty": "oct",
+                    "use": "sig",
+                    "kid": "detached-key",
+                    "k": base64url_encode(secret).decode(),
+                }
+            ]
+        }
+        payload = b"detached payload"
+        jws = PyJWS()
+        token = jws.encode(
+            payload,
+            secret,
+            algorithm="HS256",
+            headers={"kid": "detached-key"},
+            is_payload_detached=True,
+        )
+
+        with mocked_success_response(jwks) as open_mock:
+            jwks_client = PyJWKClient("https://example.test/.well-known/jwks.json")
+            signing_key = jwks_client.get_signing_key_from_jwt(token)
+
+        assert open_mock.call_count == 1
+        assert signing_key.key_id == "detached-key"
+        assert (
+            jws.decode(
+                token,
+                signing_key,
+                algorithms=["HS256"],
+                detached_payload=payload,
+            )
+            == payload
+        )
+
+    def test_get_signing_key_from_jwt_rejects_b64_false_without_crit(self) -> None:
+        header = base64url_encode(
+            json.dumps({"alg": "HS256", "kid": "k", "b64": False}).encode()
+        )
+        token = header.decode() + ".." + base64url_encode(b"sig").decode()
+
+        with mocked_success_response(RESPONSE_DATA_WITH_MATCHING_KID) as open_mock:
+            jwks_client = PyJWKClient("https://example.test/.well-known/jwks.json")
+            with pytest.raises(InvalidTokenError, match="requires 'b64'"):
+                jwks_client.get_signing_key_from_jwt(token)
+
+        assert open_mock.call_count == 0
+
+    def test_get_signing_key_from_jwt_rejects_non_string_token(self) -> None:
+        with mocked_success_response(RESPONSE_DATA_WITH_MATCHING_KID) as open_mock:
+            jwks_client = PyJWKClient("https://example.test/.well-known/jwks.json")
+            with pytest.raises(DecodeError, match="Invalid token type"):
+                jwks_client.get_signing_key_from_jwt(None)  # type: ignore[arg-type]
+
+        assert open_mock.call_count == 0
+
+    @pytest.mark.parametrize(
+        "header",
+        [
+            {"alg": "HS256", "kid": "k"},
+            {"alg": "HS256", "kid": "k", "b64": True},
+            {"alg": "HS256", "kid": "k", "b64": True, "crit": ["b64"]},
+            {"alg": "HS256", "kid": "k", "b64": "false", "crit": ["b64"]},
+        ],
+    )
+    def test_get_signing_key_from_jwt_empty_payload_without_b64_false(
+        self, header: dict[str, Any]
+    ) -> None:
+        token = (
+            base64url_encode(json.dumps(header).encode()).decode()
+            + ".."
+            + base64url_encode(b"sig").decode()
+        )
+
+        with mocked_success_response(RESPONSE_DATA_WITH_MATCHING_KID) as open_mock:
+            jwks_client = PyJWKClient("https://example.test/.well-known/jwks.json")
+            with pytest.raises(DecodeError):
+                jwks_client.get_signing_key_from_jwt(token)
+
         assert open_mock.call_count == 0
 
     def test_get_jwk_set_caches_result(self) -> None:
