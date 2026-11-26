@@ -495,6 +495,23 @@ class TestAlgorithms:
                 )
 
     @crypto_required
+    def test_ec_from_jwk_private_key_length_error_message_is_formatted(self) -> None:
+        algo = ECAlgorithm(ECAlgorithm.SHA256)
+
+        with pytest.raises(
+            InvalidKeyError, match="^D should be 32 bytes for curve P-256$"
+        ):
+            algo.from_jwk(
+                {
+                    "kty": "EC",
+                    "crv": "P-256",
+                    "x": "PTTjIY84aLtaZCxLTrG_d8I0G6YKCV7lg8M4xkKfwQ4",
+                    "y": "ank6KA34vv24HZLXlChVs85NEGlpg2sbqNmR_BcgyJU",
+                    "d": "AAAA",
+                }
+            )
+
+    @crypto_required
     def test_ec_private_key_to_jwk_works_with_from_jwk(self) -> None:
         algo = ECAlgorithm(ECAlgorithm.SHA256)
 

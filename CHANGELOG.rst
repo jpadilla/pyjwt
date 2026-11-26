@@ -10,6 +10,9 @@ This project adheres to `Semantic Versioning <https://semver.org/>`__.
 Fixed
 ~~~~~
 
+- Fix the ``InvalidKeyError`` message for an EC JWK whose ``d`` has the wrong
+  length: it is now the sentence ``D should be 32 bytes for curve P-256``
+  instead of an unformatted tuple (`#1271 <https://github.com/jpadilla/pyjwt/pull/1271>`__).
 - Raise ``InvalidKeyError`` instead of ``UnsupportedAlgorithm`` when an EC
   key uses a curve the cryptography backend doesn't support, and skip the
   P-192 tests on such backends (`#1153 <https://github.com/jpadilla/pyjwt/issues/1153>`__).
