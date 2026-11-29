@@ -34,8 +34,10 @@ class PyJWK:
         if not kty:
             raise InvalidKeyError(f"kty is not found: {self._jwk_data}")
 
+        jwk_alg = self._jwk_data.get("alg")
+
         if not algorithm and isinstance(self._jwk_data, dict):
-            algorithm = self._jwk_data.get("alg", None)
+            algorithm = jwk_alg
 
         if not algorithm:
             # Determine alg with kty (and crv).
@@ -62,8 +64,21 @@ class PyJWK:
                     algorithm = "EdDSA"
                 else:
                     raise InvalidKeyError(f"Unsupported crv: {crv}")
+            elif kty == "AKP":
+                # RFC 9964: AKP keys (used by ML-DSA) have no "crv"; the
+                # "alg" parameter is required and determines the key format.
+                raise InvalidKeyError('AKP keys must have an "alg" parameter')
             else:
                 raise InvalidKeyError(f"Unsupported kty: {kty}")
+
+        if kty == "AKP":
+            if not jwk_alg:
+                raise InvalidKeyError('AKP keys must have an "alg" parameter')
+            if algorithm != jwk_alg:
+                raise InvalidKeyError(
+                    f"AKP key algorithm {jwk_alg!r} does not match the "
+                    f"requested algorithm {algorithm!r}"
+                )
 
         if not has_crypto and algorithm in requires_cryptography:
             raise MissingCryptographyError(
@@ -75,6 +90,10 @@ class PyJWK:
         try:
             self.Algorithm = get_default_algorithms()[algorithm]
         except KeyError:
+            if isinstance(algorithm, str) and algorithm.startswith("ML-DSA-"):
+                raise PyJWKError(
+                    f"{algorithm} requires cryptography>=47 with ML-DSA support"
+                ) from None
             raise PyJWKError(
                 f"Unable to find an algorithm for key: {self._jwk_data}",
             ) from None
