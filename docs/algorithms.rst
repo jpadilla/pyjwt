@@ -18,6 +18,12 @@ This library currently supports:
 * PS384 - RSASSA-PSS signature using SHA-384 and MGF1 padding with SHA-384
 * PS512 - RSASSA-PSS signature using SHA-512 and MGF1 padding with SHA-512
 * EdDSA - Both Ed25519 signature using SHA-512 and Ed448 signature using SHA-3 are supported. Ed25519 and Ed448 provide 128-bit and 224-bit security respectively.
+* ML-DSA-44 - ML-DSA post-quantum signature algorithm (FIPS 204), NIST security category 2
+* ML-DSA-65 - ML-DSA post-quantum signature algorithm (FIPS 204), NIST security category 3
+* ML-DSA-87 - ML-DSA post-quantum signature algorithm (FIPS 204), NIST security category 5
+
+The ML-DSA algorithms are only available when the installed ``cryptography``
+provides ML-DSA support; see :ref:`ml-dsa`.
 
 Minimum Key Length Requirements
 -------------------------------
@@ -66,6 +72,48 @@ be either an RSA public or private key in PEM or SSH format. The type of key
 When using the ECDSA algorithms, the ``key`` argument is expected to
 be an Elliptic Curve public or private key in PEM format. The type of key
 (private or public) depends on whether you are signing or verifying.
+
+.. _ml-dsa:
+
+Post-Quantum Signatures (ML-DSA)
+--------------------------------
+
+ML-DSA (FIPS 204) is available through the ``ML-DSA-44``, ``ML-DSA-65`` and
+``ML-DSA-87`` algorithms, as profiled for JOSE by
+`RFC 9964 <https://www.rfc-editor.org/rfc/rfc9964.html>`__.
+
+This requires ``cryptography`` 47 or newer built with ML-DSA support. The
+official ``cryptography`` wheels include it from version 48 onwards; if the
+installed version predates that, the algorithms are not registered and PyJWT
+reports them as unsupported.
+
+Keys may be passed as PEM or DER encoded keys, as ``cryptography`` key objects,
+or as ``AKP`` JSON Web Keys. RFC 9964 fixes the FIPS 204 context string to the
+empty string and represents private keys as the 32-byte seed, not the expanded
+FIPS 204 private key::
+
+    from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA65PrivateKey
+
+    private_key = MLDSA65PrivateKey.generate()
+    encoded = jwt.encode({"some": "payload"}, private_key, algorithm="ML-DSA-65")
+    jwt.decode(encoded, private_key.public_key(), algorithms=["ML-DSA-65"])
+
+    algorithm = jwt.algorithms.get_default_algorithms()["ML-DSA-65"]
+    jwk = algorithm.to_jwk(private_key, as_dict=True)
+    public_jwk = jwt.PyJWK.from_dict(
+        algorithm.to_jwk(private_key.public_key(), as_dict=True)
+    )
+    jwt.decode(encoded, public_jwk)
+
+.. warning::
+
+   ML-DSA produces much larger keys and signatures than RSA or ECDSA: the
+   signatures are 2420, 3309 and 4627 bytes for ML-DSA-44/65/87 respectively,
+   and a public key in a JWK is roughly 1.7 to 3.5 KB. Base64url encoding adds
+   further overhead, so a token can easily grow by several kilobytes. Check
+   proxy, cookie and header size limits before deploying ML-DSA, and note that
+   support in JWT libraries, identity providers and API gateways is still
+   limited.
 
 Specifying an Algorithm
 -----------------------

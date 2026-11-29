@@ -7,6 +7,17 @@ This project adheres to `Semantic Versioning <https://semver.org/>`__.
 `Unreleased <https://github.com/jpadilla/pyjwt/compare/2.15.1...HEAD>`__
 -------------------------------------------------------------------------
 
+Added
+~~~~~
+
+- Add support for the ML-DSA-44, ML-DSA-65 and ML-DSA-87 post-quantum
+  signature algorithms (FIPS 204), following their JOSE profile in RFC 9964.
+  Signatures use the empty FIPS 204 context string, private keys are the
+  32-byte seed, and JWKs use the ``AKP`` key type, which ``PyJWK`` now
+  supports. ML-DSA requires a ``cryptography`` build with ML-DSA support
+  (47 or newer; the official wheels include it from 48 onwards), and the
+  algorithms are only registered when that support is available.
+
 Fixed
 ~~~~~
 
