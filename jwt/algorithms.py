@@ -757,6 +757,10 @@ if has_crypto:
                     private_key = load_pem_private_key(key_bytes, password=None)
                 except UnsupportedAlgorithm as e:
                     raise InvalidKeyError(f"Unsupported EC key: {e}") from e
+                except ValueError:
+                    raise InvalidKeyError(
+                        "Could not parse the provided public key."
+                    ) from None
                 self.check_crypto_key_type(private_key)
                 ec_private_key = cast(EllipticCurvePrivateKey, private_key)
                 self._validate_curve(ec_private_key)
@@ -972,14 +976,19 @@ if has_crypto:
             key_bytes = key.encode("utf-8") if isinstance(key, str) else key
 
             loaded_key: PublicKeyTypes | PrivateKeyTypes
-            if "-----BEGIN PUBLIC" in key_str:
-                loaded_key = load_pem_public_key(key_bytes)
-            elif "-----BEGIN PRIVATE" in key_str:
-                loaded_key = load_pem_private_key(key_bytes, password=None)
-            elif key_str[0:4] == "ssh-":
-                loaded_key = load_ssh_public_key(key_bytes)
-            else:
-                raise InvalidKeyError("Not a public or private key")
+            try:
+                if "-----BEGIN PUBLIC" in key_str:
+                    loaded_key = load_pem_public_key(key_bytes)
+                elif "-----BEGIN PRIVATE" in key_str:
+                    loaded_key = load_pem_private_key(key_bytes, password=None)
+                elif key_str[0:4] == "ssh-":
+                    loaded_key = load_ssh_public_key(key_bytes)
+                else:
+                    raise InvalidKeyError("Not a public or private key")
+            except (ValueError, UnsupportedAlgorithm):
+                raise InvalidKeyError(
+                    "Could not parse the provided public key."
+                ) from None
 
             # Explicit check the key to prevent confusing errors from cryptography
             self.check_crypto_key_type(loaded_key)

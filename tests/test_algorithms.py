@@ -1937,3 +1937,11 @@ class TestKeyLengthValidation:
         token = jwt.encode({"hello": "world"}, "a" * 32, algorithm="HS256")
         decoded = jwt.decode(token, "a" * 32, algorithms=["HS256"])
         assert decoded == {"hello": "world"}
+
+
+@crypto_required
+@pytest.mark.parametrize("algorithm", [ECAlgorithm(ECAlgorithm.SHA256), OKPAlgorithm()])
+def test_unparseable_pem_raises_invalid_key_error(algorithm: object) -> None:
+    bad_pem = "-----BEGIN PUBLIC KEY-----\nnot-base64\n-----END PUBLIC KEY-----\n"
+    with pytest.raises(InvalidKeyError):
+        algorithm.prepare_key(bad_pem)
