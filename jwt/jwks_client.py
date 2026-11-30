@@ -13,9 +13,11 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
 
 from .api_jwk import PyJWK, PyJWKSet
+from .api_jws import get_unverified_header
 from .api_jwt import decode_complete as decode_token
-from .exceptions import PyJWKClientConnectionError, PyJWKClientError
+from .exceptions import InvalidTokenError, PyJWKClientConnectionError, PyJWKClientError
 from .jwk_set_cache import JWKSetCache
+from .utils import force_bytes
 
 
 class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
@@ -301,13 +303,31 @@ class PyJWKClient:
         """Return the signing key for a JWT by reading its ``kid`` header.
 
         Extracts the ``kid`` from the token's unverified header and
-        delegates to :meth:`get_signing_key`.
+        delegates to :meth:`get_signing_key`. Tokens with a detached payload
+        (RFC 7797, ``"b64": false``) are supported.
 
         :param token: The encoded JWT.
         :type token: str or bytes
         :returns: The matching signing key.
         :rtype: PyJWK
         """
+        segments = (
+            force_bytes(token).split(b".") if isinstance(token, (str, bytes)) else []
+        )
+        if len(segments) == 3 and not segments[1]:
+            # A detached payload leaves the payload segment empty, so there is
+            # nothing to decode. Only a header that declares "b64": false and
+            # lists it in "crit" (as jws.decode requires) skips the payload.
+            # Annotated Any so strict mypy accepts .get("kid") as the str kid.
+            detached_header: Any = get_unverified_header(token)
+            if detached_header.get("b64", True) is False:
+                crit = detached_header.get("crit") or []
+                if not isinstance(crit, list) or "b64" not in crit:
+                    raise InvalidTokenError(
+                        "The 'b64' header parameter requires 'b64' to be listed in 'crit'."
+                    )
+                return self.get_signing_key(detached_header.get("kid"))
+
         unverified = decode_token(token, options={"verify_signature": False})
         header = unverified["header"]
         return self.get_signing_key(header.get("kid"))
