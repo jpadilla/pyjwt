@@ -10,6 +10,9 @@ This project adheres to `Semantic Versioning <https://semver.org/>`__.
 Fixed
 ~~~~~
 
+- Export ``InvalidSubjectError``, ``InvalidJTIError`` and
+  ``MissingCryptographyError`` from the ``jwt`` package and add them to
+  ``jwt.__all__``, like every other exception (`#1272 <https://github.com/jpadilla/pyjwt/pull/1272>`__).
 - Raise ``InvalidKeyError`` instead of ``UnsupportedAlgorithm`` when an EC
   key uses a curve the cryptography backend doesn't support, and skip the
   P-192 tests on such backends (`#1153 <https://github.com/jpadilla/pyjwt/issues/1153>`__).
