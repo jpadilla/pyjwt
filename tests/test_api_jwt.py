@@ -288,6 +288,28 @@ class TestJWT:
                 key="secret",
             )
 
+    def test_encode_with_non_str_sub(self, jwt: PyJWT) -> None:
+        """Regression test for Issue #1243."""
+        with pytest.raises(TypeError, match=r"Subject \(sub\) must be a string"):
+            jwt.encode(
+                {
+                    "sub": 5,
+                },
+                key="secret",
+            )
+
+    def test_encode_with_none_sub(self, jwt: PyJWT) -> None:
+        """A null sub is rejected at encode, as decode rejects it (#1243).
+
+        Omit the claim to issue a token without a subject.
+        """
+        with pytest.raises(TypeError, match=r"Subject \(sub\) must be a string"):
+            jwt.encode({"sub": None}, key="secret")
+
+    def test_encode_with_str_sub(self, jwt: PyJWT) -> None:
+        token = jwt.encode({"sub": "user123"}, key="secret")
+        assert jwt.decode(token, "secret", algorithms=["HS256"]) == {"sub": "user123"}
+
     def test_encode_with_typ(self, jwt: PyJWT) -> None:
         payload = {
             "iss": "https://scim.example.com",
@@ -1110,12 +1132,13 @@ class TestJWT:
                 token, secret, algorithms=["HS256"], options={"require": ["sub"]}
             )
 
-    def test_decode_invalid_int_sub_claim(self, jwt: PyJWT) -> None:
-        payload = {
-            "sub": 1224344,
-        }
+    @pytest.mark.parametrize("sub", [1224344, None])
+    def test_decode_invalid_non_str_sub_claim(self, jwt: PyJWT, sub: object) -> None:
+        # encode rejects a non-string sub, so sign the payload with PyJWS directly.
         secret = "your-256-bit-secret"
-        token = jwt.encode(payload, secret, algorithm="HS256")
+        token = pyjwt.PyJWS().encode(
+            json.dumps({"sub": sub}).encode(), secret, algorithm="HS256"
+        )
 
         with pytest.raises(InvalidSubjectError):
             jwt.decode(token, secret, algorithms=["HS256"])

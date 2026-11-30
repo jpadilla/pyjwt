@@ -20,6 +20,11 @@ Changed
 - Add public ``jwt.decode`` regression coverage for AWS ALB-style padded
   ES256 tokens, including rejection of tampered payloads and signatures,
   in `#1211 <https://github.com/jpadilla/pyjwt/pull/1211>`__.
+- ``jwt.encode`` now raises ``TypeError`` when ``sub`` is present and not a
+  string, including ``None``, matching the existing ``iss`` check. These
+  tokens already failed ``jwt.decode`` with ``InvalidSubjectError``. Callers
+  that put numeric subject IDs in ``sub`` must convert them to strings
+  (`#1243 <https://github.com/jpadilla/pyjwt/issues/1243>`__).
 
 `v2.15.1 <https://github.com/jpadilla/pyjwt/compare/2.15.0...2.15.1>`__
 -----------------------------------------------------------------------
