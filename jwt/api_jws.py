@@ -2,16 +2,15 @@ from __future__ import annotations
 
 import binascii
 import json
-import threading
 import warnings
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
-from ._crypto import crypto_installed
 from .algorithms import (
     Algorithm,
-    _get_default_algorithm,
+    _crypto_installed,
     _get_non_crypto_algorithms,
+    get_default_algorithms,
     requires_cryptography,
 )
 from .api_jwk import PyJWK
@@ -21,7 +20,6 @@ from .exceptions import (
     InvalidKeyError,
     InvalidSignatureError,
     InvalidTokenError,
-    MissingCryptographyError,
 )
 from .utils import base64url_decode, base64url_encode
 from .warnings import InsecureKeyLengthWarning, RemovedInPyjwt3Warning
@@ -31,9 +29,6 @@ if TYPE_CHECKING:
     from .types import SigOptions
 
 _ALGORITHM_UNSET = object()
-# Guards the creation of algorithms on first use (see PyJWS.__init__) against
-# a concurrent register_algorithm or unregister_algorithm.
-_ALGORITHMS_LOCK = threading.Lock()
 _BASE64URL_ALPHABET = (
     b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
 )
@@ -47,25 +42,21 @@ class PyJWS:
         algorithms: Sequence[str] | None = None,
         options: SigOptions | None = None,
     ) -> None:
-        self._algorithms = _get_non_crypto_algorithms()
-        # The default algorithms that need cryptography are only created on
-        # first use (see get_algorithm_by_name), so that creating a PyJWS, and
-        # so importing jwt, does not import cryptography.
-        self._uncreated_algorithms = (
-            set(requires_cryptography) if crypto_installed else set()
-        )
+        # Algorithms that need cryptography start out as None and are created
+        # on first use (see get_algorithm_by_name), so that creating a PyJWS,
+        # and so importing jwt, does not import cryptography.
+        self._algorithms: dict[str, Algorithm | None] = {**_get_non_crypto_algorithms()}
+        if _crypto_installed:
+            self._algorithms.update(dict.fromkeys(sorted(requires_cryptography)))
 
         self._valid_algs = (
-            set(algorithms)
-            if algorithms is not None
-            else {*self._algorithms, *self._uncreated_algorithms}
+            set(algorithms) if algorithms is not None else set(self._algorithms)
         )
 
         # Remove algorithms that aren't on the whitelist
         for key in list(self._algorithms.keys()):
             if key not in self._valid_algs:
                 del self._algorithms[key]
-        self._uncreated_algorithms &= self._valid_algs
 
         self.options: SigOptions = self._get_default_options()
         if options is not None:
@@ -83,15 +74,14 @@ class PyJWS:
         :param alg_obj: the Algorithm object
         :type alg_obj: Algorithm
         """
+        if alg_id in self._algorithms:
+            raise ValueError("Algorithm already has a handler.")
+
         if not isinstance(alg_obj, Algorithm):
             raise TypeError("Object is not of type `Algorithm`")
 
-        with _ALGORITHMS_LOCK:
-            if alg_id in self._algorithms or alg_id in self._uncreated_algorithms:
-                raise ValueError("Algorithm already has a handler.")
-
-            self._algorithms[alg_id] = alg_obj
-            self._valid_algs.add(alg_id)
+        self._algorithms[alg_id] = alg_obj
+        self._valid_algs.add(alg_id)
 
     def unregister_algorithm(self, alg_id: str) -> None:
         """
@@ -99,18 +89,14 @@ class PyJWS:
         :param str alg_id: the ID of the Algorithm
         :raises KeyError: if algorithm is not registered.
         """
-        with _ALGORITHMS_LOCK:
-            if alg_id in self._uncreated_algorithms:
-                self._uncreated_algorithms.remove(alg_id)
-            elif alg_id in self._algorithms:
-                del self._algorithms[alg_id]
-            else:
-                raise KeyError(
-                    "The specified algorithm could not be removed"
-                    " because it is not registered."
-                )
+        if alg_id not in self._algorithms:
+            raise KeyError(
+                "The specified algorithm could not be removed"
+                " because it is not registered."
+            )
 
-            self._valid_algs.remove(alg_id)
+        del self._algorithms[alg_id]
+        self._valid_algs.remove(alg_id)
 
     def get_algorithms(self) -> list[str]:
         """
@@ -132,35 +118,23 @@ class PyJWS:
         :type alg_name: str
         :rtype: Algorithm
         """
-        alg_obj = self._algorithms.get(alg_name)
-        if alg_obj is not None:
+        try:
+            alg_obj = self._algorithms[alg_name]
+            if alg_obj is None:
+                alg_obj = self._algorithms[alg_name] = get_default_algorithms()[
+                    alg_name
+                ]
             return alg_obj
-
-        # Not crypto_available(), which could import cryptography only to
-        # choose the error message.
-        crypto_missing = alg_name in requires_cryptography and not crypto_installed
-        with _ALGORITHMS_LOCK:
-            if alg_name in self._uncreated_algorithms:
-                try:
-                    alg_obj = _get_default_algorithm(alg_name)
-                except MissingCryptographyError:
-                    # cryptography is installed but incomplete (see jwt._crypto)
-                    crypto_missing = True
-                else:
-                    self._algorithms[alg_name] = alg_obj
-                    self._uncreated_algorithms.remove(alg_name)
-                    return alg_obj
-            else:
-                # Another thread may have created it since the check above.
-                alg_obj = self._algorithms.get(alg_name)
-                if alg_obj is not None:
-                    return alg_obj
-
-        if crypto_missing:
-            raise NotImplementedError(
-                f"Algorithm '{alg_name}' could not be found. Do you have cryptography installed?"
-            )
-        raise NotImplementedError("Algorithm not supported")
+        except KeyError as e:
+            # cryptography is not installed, or turned out to be incomplete
+            # when the algorithm was created.
+            if alg_name in requires_cryptography and (
+                not _crypto_installed or alg_name in self._algorithms
+            ):
+                raise NotImplementedError(
+                    f"Algorithm '{alg_name}' could not be found. Do you have cryptography installed?"
+                ) from e
+            raise NotImplementedError("Algorithm not supported") from e
 
     def encode(
         self,

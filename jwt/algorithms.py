@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import functools
 import hashlib
 import hmac
+import importlib
+import importlib.util
 import json
 import os
 import sys
@@ -21,8 +24,7 @@ from typing import (
     overload,
 )
 
-from ._crypto import CRYPTO_MODULES, crypto_available, crypto_installed
-from .exceptions import InvalidKeyError, MissingCryptographyError
+from .exceptions import InvalidKeyError
 from .types import HashlibHash, JWKDict
 from .utils import (
     base64url_decode,
@@ -36,17 +38,53 @@ from .utils import (
     to_base64url_uint,
 )
 
-# PEP 810 (Python 3.15+): the imports from these modules are lazy, so
-# cryptography is only imported when one of the names is first used, rather
-# than on ``import jwt``. Earlier versions ignore __lazy_modules__.
-#
-# Imports in a try block are never lazy, so whether cryptography is installed
-# comes from jwt._crypto, and code that uses it first checks crypto_available().
-__lazy_modules__ = [*CRYPTO_MODULES, "jwt._key_types"]
+# Every cryptography module PyJWT imports from. PEP 810 (Python 3.15+): the
+# imports from them are lazy, so cryptography is only imported when one of the
+# names is first used, rather than on ``import jwt``. Earlier versions ignore
+# __lazy_modules__.
+_CRYPTO_MODULES = [
+    "cryptography",
+    "cryptography.exceptions",
+    "cryptography.hazmat.backends",
+    "cryptography.hazmat.primitives",
+    "cryptography.hazmat.primitives.asymmetric",
+    "cryptography.hazmat.primitives.asymmetric.ec",
+    "cryptography.hazmat.primitives.asymmetric.ed448",
+    "cryptography.hazmat.primitives.asymmetric.ed25519",
+    "cryptography.hazmat.primitives.asymmetric.rsa",
+    "cryptography.hazmat.primitives.asymmetric.utils",
+    "cryptography.hazmat.primitives.serialization",
+]
+__lazy_modules__ = [*_CRYPTO_MODULES, "jwt._key_types"]
+
+
+@functools.cache
+def _crypto_available() -> bool:
+    """
+    Whether cryptography is installed with every module PyJWT uses, so that an
+    incomplete installation counts as not installed. Where imports are lazy,
+    the first call imports it.
+    """
+    try:
+        for name in _CRYPTO_MODULES:
+            importlib.import_module(name)
+    except ModuleNotFoundError:
+        return False
+    return True
+
+
+# Whether to import names from cryptography. Imports in a try block are never
+# lazy, and where imports are lazy this must not import cryptography, so the
+# installation may still turn out to be incomplete: code that uses those names
+# first checks _crypto_available().
+if sys.version_info >= (3, 15):
+    _crypto_installed = importlib.util.find_spec("cryptography") is not None
+else:
+    _crypto_installed = _crypto_available()
 
 if TYPE_CHECKING:
-    #: Whether ``cryptography`` is installed and usable. Where imports are lazy
-    #: (Python 3.15+), reading it imports ``cryptography``.
+    #: Whether ``cryptography`` is installed and usable. On Python 3.15+,
+    #: reading it imports ``cryptography``.
     has_crypto: bool
 
 
@@ -54,11 +92,11 @@ def __getattr__(name: str) -> Any:
     # has_crypto is computed on access (PEP 562), so that it only imports
     # cryptography when someone asks for it.
     if name == "has_crypto":
-        return crypto_available()
+        return _crypto_available()
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
-if crypto_installed:
+if _crypto_installed:
     from cryptography import x509
     from cryptography.exceptions import InvalidSignature, UnsupportedAlgorithm
     from cryptography.hazmat.backends import default_backend
@@ -132,7 +170,7 @@ else:
     AllowedPrivateKeys = Never  # type: ignore[misc]
     AllowedPublicKeys = Never  # type: ignore[misc]
 
-if crypto_installed and not TYPE_CHECKING and os.getenv("SPHINX_BUILD"):
+if _crypto_installed and not TYPE_CHECKING and os.getenv("SPHINX_BUILD"):
     # Sphinx only documents names that are assigned in this module.
 
     #: Type alias for allowed ``cryptography`` private keys (requires ``cryptography`` to be installed)
@@ -172,9 +210,24 @@ def get_default_algorithms() -> dict[str, Algorithm]:
     """
     default_algorithms = _get_non_crypto_algorithms()
 
-    if crypto_available():
+    if _crypto_available():
         default_algorithms.update(
-            {name: create() for name, create in _CRYPTO_ALGORITHMS.items()}
+            {
+                "RS256": RSAAlgorithm(RSAAlgorithm.SHA256),
+                "RS384": RSAAlgorithm(RSAAlgorithm.SHA384),
+                "RS512": RSAAlgorithm(RSAAlgorithm.SHA512),
+                "ES256": ECAlgorithm(ECAlgorithm.SHA256, SECP256R1),
+                "ES256K": ECAlgorithm(ECAlgorithm.SHA256, SECP256K1),
+                "ES384": ECAlgorithm(ECAlgorithm.SHA384, SECP384R1),
+                "ES521": ECAlgorithm(ECAlgorithm.SHA512, SECP521R1),
+                "ES512": ECAlgorithm(
+                    ECAlgorithm.SHA512, SECP521R1
+                ),  # Backward compat for #219 fix
+                "PS256": RSAPSSAlgorithm(RSAPSSAlgorithm.SHA256),
+                "PS384": RSAPSSAlgorithm(RSAPSSAlgorithm.SHA384),
+                "PS512": RSAPSSAlgorithm(RSAPSSAlgorithm.SHA512),
+                "EdDSA": OKPAlgorithm(),
+            }
         )
 
     return default_algorithms
@@ -186,15 +239,9 @@ def _get_default_algorithm(alg_name: str) -> Algorithm:
     ``cryptography`` only if that algorithm needs it.
 
     :raises KeyError: if there is no such algorithm.
-    :raises MissingCryptographyError: if the algorithm needs ``cryptography``
-        and it is not available.
     """
     if alg_name in requires_cryptography:
-        if not crypto_available():
-            raise MissingCryptographyError(
-                f"{alg_name} requires 'cryptography' to be installed."
-            )
-        return _CRYPTO_ALGORITHMS[alg_name]()
+        return get_default_algorithms()[alg_name]
     return _get_non_crypto_algorithms()[alg_name]
 
 
@@ -218,7 +265,7 @@ class Algorithm(ABC):
             raise NotImplementedError
 
         if (
-            crypto_installed
+            _crypto_installed
             and isinstance(hash_alg, type)
             and issubclass(hash_alg, hashes.HashAlgorithm)
         ):
@@ -238,7 +285,7 @@ class Algorithm(ABC):
         :raises ValueError: if ``cryptography`` is not installed, or this method is called by a non-cryptography algorithm
         :raises InvalidKeyError: if the key doesn't match the expected key classes
         """
-        if self._crypto_key_types is None or not crypto_available():
+        if self._crypto_key_types is None or not _crypto_available():
             raise ValueError(
                 "This method requires the cryptography library, and should only be used by cryptography-based algorithms."
             )
@@ -355,7 +402,7 @@ class HMACAlgorithm(Algorithm):
         # certificates are all ASN.1 SEQUENCEs, so their first byte is always
         # the identifier octet 0x30 (X.690, 8.1.2). Checking it first means
         # most HMAC secrets never need cryptography to be imported.
-        if not key_bytes.startswith(b"\x30") or not crypto_available():
+        if not key_bytes.startswith(b"\x30") or not _crypto_available():
             return False
 
         try:
@@ -550,7 +597,7 @@ class _LazyClassAttribute(Generic[_T]):
         return value
 
 
-if crypto_installed:
+if _crypto_installed:
 
     class RSAAlgorithm(Algorithm):
         """
@@ -1190,20 +1237,3 @@ if crypto_installed:
                 return private_key
             except ValueError as err:
                 raise InvalidKeyError("Invalid key parameter") from err
-
-    # Creates each default algorithm that needs cryptography, by name.
-    _CRYPTO_ALGORITHMS: dict[str, Callable[[], Algorithm]] = {
-        "RS256": lambda: RSAAlgorithm(RSAAlgorithm.SHA256),
-        "RS384": lambda: RSAAlgorithm(RSAAlgorithm.SHA384),
-        "RS512": lambda: RSAAlgorithm(RSAAlgorithm.SHA512),
-        "ES256": lambda: ECAlgorithm(ECAlgorithm.SHA256, SECP256R1),
-        "ES256K": lambda: ECAlgorithm(ECAlgorithm.SHA256, SECP256K1),
-        "ES384": lambda: ECAlgorithm(ECAlgorithm.SHA384, SECP384R1),
-        "ES521": lambda: ECAlgorithm(ECAlgorithm.SHA512, SECP521R1),
-        # Backward compat for #219 fix
-        "ES512": lambda: ECAlgorithm(ECAlgorithm.SHA512, SECP521R1),
-        "PS256": lambda: RSAPSSAlgorithm(RSAPSSAlgorithm.SHA256),
-        "PS384": lambda: RSAPSSAlgorithm(RSAPSSAlgorithm.SHA384),
-        "PS512": lambda: RSAPSSAlgorithm(RSAPSSAlgorithm.SHA512),
-        "EdDSA": lambda: OKPAlgorithm(),
-    }

@@ -5,8 +5,11 @@ import time
 from collections.abc import Iterator
 from typing import Any
 
-from ._crypto import crypto_available
-from .algorithms import _get_default_algorithm, requires_cryptography
+from .algorithms import (
+    _crypto_available,
+    _get_default_algorithm,
+    requires_cryptography,
+)
 from .exceptions import (
     InvalidKeyError,
     MissingCryptographyError,
@@ -66,7 +69,7 @@ class PyJWK:
             else:
                 raise InvalidKeyError(f"Unsupported kty: {kty}")
 
-        if algorithm in requires_cryptography and not crypto_available():
+        if algorithm in requires_cryptography and not _crypto_available():
             raise MissingCryptographyError(
                 f"{algorithm} requires 'cryptography' to be installed."
             )

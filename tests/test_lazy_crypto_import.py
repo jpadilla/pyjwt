@@ -13,7 +13,6 @@ import pytest
 
 from jwt import PyJWS, algorithms
 from jwt.algorithms import (
-    Algorithm,
     HMACAlgorithm,
     _get_non_crypto_algorithms,
     get_default_algorithms,
@@ -33,12 +32,7 @@ if algorithms.has_crypto:
     )
     from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
-    from jwt.algorithms import (
-        _CRYPTO_ALGORITHMS,
-        ECAlgorithm,
-        RSAAlgorithm,
-        RSAPSSAlgorithm,
-    )
+    from jwt.algorithms import ECAlgorithm, RSAAlgorithm, RSAPSSAlgorithm
 
 lazy_imports_required = pytest.mark.skipif(
     sys.version_info < (3, 15), reason="Requires PEP 810 lazy imports (3.15+)"
@@ -190,7 +184,6 @@ def test_crypto_algorithm_names_match_requires_cryptography() -> None:
         _get_non_crypto_algorithms()
     )
     assert crypto_algorithms == requires_cryptography
-    assert set(_CRYPTO_ALGORITHMS) == requires_cryptography
 
 
 @crypto_required
@@ -209,15 +202,6 @@ def test_pyjws_disallowed_crypto_algorithm_is_not_supported() -> None:
 
     with pytest.raises(NotImplementedError, match="Algorithm not supported"):
         jws.get_algorithm_by_name("RS256")
-
-
-@crypto_required
-def test_pyjws_only_stores_created_algorithms() -> None:
-    jws = PyJWS()
-
-    assert set(jws.get_algorithms()) == set(get_default_algorithms())
-    jws.get_algorithm_by_name("ES256")
-    assert all(isinstance(alg, Algorithm) for alg in jws._algorithms.values())
 
 
 @crypto_required
