@@ -157,6 +157,14 @@ if _crypto_installed:
             PrivateKeyTypes,
             PublicKeyTypes,
         )
+
+    if not TYPE_CHECKING and os.getenv("SPHINX_BUILD"):
+        # Sphinx only documents names that are assigned in this module.
+
+        #: Type alias for allowed ``cryptography`` private keys (requires ``cryptography`` to be installed)
+        AllowedPrivateKeys = AllowedPrivateKeys
+        #: Type alias for allowed ``cryptography`` public keys (requires ``cryptography`` to be installed)
+        AllowedPublicKeys = AllowedPublicKeys
 else:
     if sys.version_info >= (3, 11):
         from typing import Never
@@ -169,14 +177,6 @@ else:
     AllowedKeys = Never  # type: ignore[misc]
     AllowedPrivateKeys = Never  # type: ignore[misc]
     AllowedPublicKeys = Never  # type: ignore[misc]
-
-if _crypto_installed and not TYPE_CHECKING and os.getenv("SPHINX_BUILD"):
-    # Sphinx only documents names that are assigned in this module.
-
-    #: Type alias for allowed ``cryptography`` private keys (requires ``cryptography`` to be installed)
-    AllowedPrivateKeys = AllowedPrivateKeys
-    #: Type alias for allowed ``cryptography`` public keys (requires ``cryptography`` to be installed)
-    AllowedPublicKeys = AllowedPublicKeys
 
 
 requires_cryptography = {
@@ -195,20 +195,16 @@ requires_cryptography = {
 }
 
 
-def _get_non_crypto_algorithms() -> dict[str, Algorithm]:
-    return {
+def get_default_algorithms() -> dict[str, Algorithm]:
+    """
+    Returns the algorithms that are implemented by the library.
+    """
+    default_algorithms: dict[str, Algorithm] = {
         "none": NoneAlgorithm(),
         "HS256": HMACAlgorithm(HMACAlgorithm.SHA256),
         "HS384": HMACAlgorithm(HMACAlgorithm.SHA384),
         "HS512": HMACAlgorithm(HMACAlgorithm.SHA512),
     }
-
-
-def get_default_algorithms() -> dict[str, Algorithm]:
-    """
-    Returns the algorithms that are implemented by the library.
-    """
-    default_algorithms = _get_non_crypto_algorithms()
 
     if _crypto_available():
         default_algorithms.update(
@@ -231,6 +227,20 @@ def get_default_algorithms() -> dict[str, Algorithm]:
         )
 
     return default_algorithms
+
+
+def _get_non_crypto_algorithms() -> dict[str, Algorithm]:
+    """
+    Returns the default algorithms that do not need ``cryptography``. Unlike
+    :func:`get_default_algorithms`, this never imports it, so PyJWS and PyJWK
+    can use HMAC without loading it (PEP 810 lazy imports, Python 3.15+).
+    """
+    return {
+        "none": NoneAlgorithm(),
+        "HS256": HMACAlgorithm(HMACAlgorithm.SHA256),
+        "HS384": HMACAlgorithm(HMACAlgorithm.SHA384),
+        "HS512": HMACAlgorithm(HMACAlgorithm.SHA512),
+    }
 
 
 def _get_default_algorithm(alg_name: str) -> Algorithm:
