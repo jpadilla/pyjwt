@@ -13,6 +13,7 @@ import pytest
 
 from jwt import PyJWS, algorithms
 from jwt.algorithms import (
+    Algorithm,
     HMACAlgorithm,
     _get_non_crypto_algorithms,
     get_default_algorithms,
@@ -32,7 +33,12 @@ if algorithms.has_crypto:
     )
     from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
-    from jwt.algorithms import ECAlgorithm, RSAAlgorithm, RSAPSSAlgorithm
+    from jwt.algorithms import (
+        _CRYPTO_ALGORITHMS,
+        ECAlgorithm,
+        RSAAlgorithm,
+        RSAPSSAlgorithm,
+    )
 
 lazy_imports_required = pytest.mark.skipif(
     sys.version_info < (3, 15), reason="Requires PEP 810 lazy imports (3.15+)"
@@ -80,6 +86,54 @@ def test_hmac_key_that_could_be_der_is_checked_with_cryptography() -> None:
         HMACAlgorithm(HMACAlgorithm.SHA256).prepare_key(b"0 might be DER")
 
         assert "cryptography" in sys.modules
+        """
+    )
+
+
+@lazy_imports_required
+@crypto_required
+def test_reading_has_crypto_imports_cryptography() -> None:
+    # has_crypto says whether cryptography is usable, which can only be found
+    # out by importing it.
+    run_in_fresh_interpreter(
+        """
+        import sys
+
+        import jwt
+
+        assert "cryptography" not in sys.modules
+        assert jwt.algorithms.has_crypto is True
+        assert "cryptography" in sys.modules
+        """
+    )
+
+
+@crypto_required
+def test_incomplete_cryptography_counts_as_not_installed() -> None:
+    # Before lazy imports, a cryptography installation missing a module that
+    # PyJWT imports (an old version, or a leftover folder) counted as not
+    # installed. It still does, whenever that is found out.
+    run_in_fresh_interpreter(
+        """
+        import sys
+
+        sys.modules["cryptography.hazmat.primitives.asymmetric.ed448"] = None
+
+        import pytest
+
+        import jwt
+        from jwt.exceptions import MissingCryptographyError
+
+        key = "0 starts like a DER key, and is long enough for HS256"
+        token = jwt.encode({"sub": "someone"}, key, algorithm="HS256")
+        assert jwt.decode(token, key, algorithms=["HS256"]) == {"sub": "someone"}
+
+        with pytest.raises(NotImplementedError, match="cryptography installed"):
+            jwt.PyJWS().get_algorithm_by_name("RS256")
+        with pytest.raises(MissingCryptographyError):
+            jwt.PyJWK({"kty": "RSA", "n": "AQAB", "e": "AQAB"})
+        assert "RS256" not in jwt.algorithms.get_default_algorithms()
+        assert jwt.algorithms.has_crypto is False
         """
     )
 
@@ -136,6 +190,7 @@ def test_crypto_algorithm_names_match_requires_cryptography() -> None:
         _get_non_crypto_algorithms()
     )
     assert crypto_algorithms == requires_cryptography
+    assert set(_CRYPTO_ALGORITHMS) == requires_cryptography
 
 
 @crypto_required
@@ -154,3 +209,37 @@ def test_pyjws_disallowed_crypto_algorithm_is_not_supported() -> None:
 
     with pytest.raises(NotImplementedError, match="Algorithm not supported"):
         jws.get_algorithm_by_name("RS256")
+
+
+@crypto_required
+def test_pyjws_only_stores_created_algorithms() -> None:
+    jws = PyJWS()
+
+    assert set(jws.get_algorithms()) == set(get_default_algorithms())
+    jws.get_algorithm_by_name("ES256")
+    assert all(isinstance(alg, Algorithm) for alg in jws._algorithms.values())
+
+
+@crypto_required
+def test_pyjws_unregister_uncreated_crypto_algorithm() -> None:
+    jws = PyJWS()
+
+    jws.unregister_algorithm("RS256")
+
+    assert "RS256" not in jws.get_algorithms()
+    with pytest.raises(NotImplementedError, match="Algorithm not supported"):
+        jws.get_algorithm_by_name("RS256")
+    with pytest.raises(KeyError):
+        jws.unregister_algorithm("RS256")
+
+    custom = RSAAlgorithm(RSAAlgorithm.SHA256)
+    jws.register_algorithm("RS256", custom)
+    assert jws.get_algorithm_by_name("RS256") is custom
+
+
+@crypto_required
+def test_pyjws_register_over_uncreated_crypto_algorithm_fails() -> None:
+    jws = PyJWS()
+
+    with pytest.raises(ValueError, match="already has a handler"):
+        jws.register_algorithm("RS256", RSAAlgorithm(RSAAlgorithm.SHA256))
