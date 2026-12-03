@@ -121,9 +121,8 @@ class PyJWS:
         try:
             alg_obj = self._algorithms[alg_name]
             if alg_obj is None:
-                alg_obj = self._algorithms[alg_name] = get_default_algorithms()[
-                    alg_name
-                ]
+                alg_obj = get_default_algorithms()[alg_name]
+                self._algorithms[alg_name] = alg_obj
             return alg_obj
         except KeyError as e:
             # cryptography is not installed, or turned out to be incomplete

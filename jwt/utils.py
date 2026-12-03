@@ -1,10 +1,30 @@
 import base64
 import binascii
 import re
+import sys
 from typing import TYPE_CHECKING, Optional, Union
 
 if TYPE_CHECKING:
     from cryptography.hazmat.primitives.asymmetric.ec import EllipticCurve
+
+# PEP 810 (Python 3.15+): imported when first used, rather than on
+# ``import jwt``; see jwt.algorithms. A lazy import only fails when it is
+# used, so it needs no try block, and an import in a try block is never lazy.
+__lazy_modules__ = ["cryptography.hazmat.primitives.asymmetric.utils"]
+
+if sys.version_info >= (3, 15):
+    from cryptography.hazmat.primitives.asymmetric.utils import (
+        decode_dss_signature,
+        encode_dss_signature,
+    )
+else:
+    try:
+        from cryptography.hazmat.primitives.asymmetric.utils import (
+            decode_dss_signature,
+            encode_dss_signature,
+        )
+    except ModuleNotFoundError:
+        pass
 
 
 def force_bytes(value: Union[bytes, str]) -> bytes:
@@ -66,9 +86,6 @@ def bytes_from_int(val: int, *, bit_length: Optional[int] = None) -> bytes:
 
 
 def der_to_raw_signature(der_sig: bytes, curve: "EllipticCurve") -> bytes:
-    # Imported here, so that importing jwt does not import cryptography.
-    from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
-
     num_bits = curve.key_size
     num_bytes = (num_bits + 7) // 8
 
@@ -78,8 +95,6 @@ def der_to_raw_signature(der_sig: bytes, curve: "EllipticCurve") -> bytes:
 
 
 def raw_to_der_signature(raw_sig: bytes, curve: "EllipticCurve") -> bytes:
-    from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
-
     num_bits = curve.key_size
     num_bytes = (num_bits + 7) // 8
 

@@ -410,9 +410,15 @@ class HMACAlgorithm(Algorithm):
     def _is_der_key(key_bytes: bytes) -> bool:
         # DER public keys (SubjectPublicKeyInfo or PKCS#1) and X.509
         # certificates are all ASN.1 SEQUENCEs, so their first byte is always
-        # the identifier octet 0x30 (X.690, 8.1.2). Checking it first means
-        # most HMAC secrets never need cryptography to be imported.
-        if not key_bytes.startswith(b"\x30") or not _crypto_available():
+        # 0x30 (X.690, 8.1.2). Anything else cannot be one, and returning here
+        # means most HMAC secrets never import cryptography.
+        if not key_bytes.startswith(b"\x30"):
+            return False
+
+        # Parsing DER needs cryptography. Without it, DER keys cannot be
+        # detected and are accepted, as before; asymmetric algorithms need it
+        # too, so no working setup has an asymmetric key in use.
+        if not _crypto_available():
             return False
 
         try:
