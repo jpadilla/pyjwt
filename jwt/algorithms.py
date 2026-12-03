@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import functools
 import hashlib
 import hmac
+import importlib
+import importlib.util
 import json
 import os
 import sys
@@ -9,9 +12,12 @@ from abc import ABC, abstractmethod
 from typing import (
     TYPE_CHECKING,
     Any,
+    Callable,
     ClassVar,
+    Generic,
     Literal,
     NoReturn,
+    TypeVar,
     Union,
     cast,
     get_args,
@@ -32,7 +38,65 @@ from .utils import (
     to_base64url_uint,
 )
 
-try:
+# Every cryptography module PyJWT imports from. PEP 810 (Python 3.15+): the
+# imports from them are lazy, so cryptography is only imported when one of the
+# names is first used, rather than on ``import jwt``. Earlier versions ignore
+# __lazy_modules__.
+_CRYPTO_MODULES = [
+    "cryptography",
+    "cryptography.exceptions",
+    "cryptography.hazmat.backends",
+    "cryptography.hazmat.primitives",
+    "cryptography.hazmat.primitives.asymmetric",
+    "cryptography.hazmat.primitives.asymmetric.ec",
+    "cryptography.hazmat.primitives.asymmetric.ed448",
+    "cryptography.hazmat.primitives.asymmetric.ed25519",
+    "cryptography.hazmat.primitives.asymmetric.rsa",
+    "cryptography.hazmat.primitives.asymmetric.utils",
+    "cryptography.hazmat.primitives.serialization",
+]
+__lazy_modules__ = [*_CRYPTO_MODULES, "jwt._key_types"]
+
+
+@functools.cache
+def _crypto_available() -> bool:
+    """
+    Whether cryptography is installed with every module PyJWT uses, so that an
+    incomplete installation counts as not installed. Where imports are lazy,
+    the first call imports it.
+    """
+    try:
+        for name in _CRYPTO_MODULES:
+            importlib.import_module(name)
+    except ModuleNotFoundError:
+        return False
+    return True
+
+
+# Whether to import names from cryptography. Imports in a try block are never
+# lazy, and where imports are lazy this must not import cryptography, so the
+# installation may still turn out to be incomplete: code that uses those names
+# first checks _crypto_available().
+if sys.version_info >= (3, 15):
+    _crypto_installed = importlib.util.find_spec("cryptography") is not None
+else:
+    _crypto_installed = _crypto_available()
+
+if TYPE_CHECKING:
+    #: Whether ``cryptography`` is installed and usable. On Python 3.15+,
+    #: reading it imports ``cryptography``.
+    has_crypto: bool
+
+
+def __getattr__(name: str) -> Any:
+    # has_crypto is computed on access (PEP 562), so that it only imports
+    # cryptography when someone asks for it.
+    if name == "has_crypto":
+        return _crypto_available()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+if _crypto_installed:
     from cryptography import x509
     from cryptography.exceptions import InvalidSignature, UnsupportedAlgorithm
     from cryptography.hazmat.backends import default_backend
@@ -79,27 +143,14 @@ try:
         load_ssh_public_key,
     )
 
-    if sys.version_info >= (3, 10):
-        from typing import TypeAlias
-    else:
-        # Python 3.9 and lower
-        from typing_extensions import TypeAlias
-
-    # Type aliases for convenience in algorithms method signatures
-    AllowedRSAKeys: TypeAlias = Union[RSAPrivateKey, RSAPublicKey]
-    AllowedECKeys: TypeAlias = Union[EllipticCurvePrivateKey, EllipticCurvePublicKey]
-    AllowedOKPKeys: TypeAlias = Union[
-        Ed25519PrivateKey, Ed25519PublicKey, Ed448PrivateKey, Ed448PublicKey
-    ]
-    AllowedKeys: TypeAlias = Union[AllowedRSAKeys, AllowedECKeys, AllowedOKPKeys]
-    #: Type alias for allowed ``cryptography`` private keys (requires ``cryptography`` to be installed)
-    AllowedPrivateKeys: TypeAlias = Union[
-        RSAPrivateKey, EllipticCurvePrivateKey, Ed25519PrivateKey, Ed448PrivateKey
-    ]
-    #: Type alias for allowed ``cryptography`` public keys (requires ``cryptography`` to be installed)
-    AllowedPublicKeys: TypeAlias = Union[
-        RSAPublicKey, EllipticCurvePublicKey, Ed25519PublicKey, Ed448PublicKey
-    ]
+    from ._key_types import (
+        AllowedECKeys as AllowedECKeys,
+        AllowedKeys as AllowedKeys,
+        AllowedOKPKeys as AllowedOKPKeys,
+        AllowedPrivateKeys as AllowedPrivateKeys,
+        AllowedPublicKeys as AllowedPublicKeys,
+        AllowedRSAKeys as AllowedRSAKeys,
+    )
 
     if TYPE_CHECKING or bool(os.getenv("SPHINX_BUILD", "")):
         from cryptography.hazmat.primitives.asymmetric.types import (
@@ -107,8 +158,14 @@ try:
             PublicKeyTypes,
         )
 
-    has_crypto = True
-except ModuleNotFoundError:
+    if not TYPE_CHECKING and os.getenv("SPHINX_BUILD"):
+        # Sphinx only documents names that are assigned in this module.
+
+        #: Type alias for allowed ``cryptography`` private keys (requires ``cryptography`` to be installed)
+        AllowedPrivateKeys = AllowedPrivateKeys
+        #: Type alias for allowed ``cryptography`` public keys (requires ``cryptography`` to be installed)
+        AllowedPublicKeys = AllowedPublicKeys
+else:
     if sys.version_info >= (3, 11):
         from typing import Never
     else:
@@ -120,7 +177,6 @@ except ModuleNotFoundError:
     AllowedKeys = Never  # type: ignore[misc]
     AllowedPrivateKeys = Never  # type: ignore[misc]
     AllowedPublicKeys = Never  # type: ignore[misc]
-    has_crypto = False
 
 
 requires_cryptography = {
@@ -150,7 +206,7 @@ def get_default_algorithms() -> dict[str, Algorithm]:
         "HS512": HMACAlgorithm(HMACAlgorithm.SHA512),
     }
 
-    if has_crypto:
+    if _crypto_available():
         default_algorithms.update(
             {
                 "RS256": RSAAlgorithm(RSAAlgorithm.SHA256),
@@ -173,6 +229,32 @@ def get_default_algorithms() -> dict[str, Algorithm]:
     return default_algorithms
 
 
+def _get_non_crypto_algorithms() -> dict[str, Algorithm]:
+    """
+    Returns the default algorithms that do not need ``cryptography``. Unlike
+    :func:`get_default_algorithms`, this never imports it, so PyJWS and PyJWK
+    can use HMAC without loading it (PEP 810 lazy imports, Python 3.15+).
+    """
+    return {
+        "none": NoneAlgorithm(),
+        "HS256": HMACAlgorithm(HMACAlgorithm.SHA256),
+        "HS384": HMACAlgorithm(HMACAlgorithm.SHA384),
+        "HS512": HMACAlgorithm(HMACAlgorithm.SHA512),
+    }
+
+
+def _get_default_algorithm(alg_name: str) -> Algorithm:
+    """
+    Returns a new instance of the default algorithm ``alg_name``, using
+    ``cryptography`` only if that algorithm needs it.
+
+    :raises KeyError: if there is no such algorithm.
+    """
+    if alg_name in requires_cryptography:
+        return get_default_algorithms()[alg_name]
+    return _get_non_crypto_algorithms()[alg_name]
+
+
 class Algorithm(ABC):
     """
     The interface for an algorithm used to sign and verify tokens.
@@ -193,7 +275,7 @@ class Algorithm(ABC):
             raise NotImplementedError
 
         if (
-            has_crypto
+            _crypto_installed
             and isinstance(hash_alg, type)
             and issubclass(hash_alg, hashes.HashAlgorithm)
         ):
@@ -213,7 +295,7 @@ class Algorithm(ABC):
         :raises ValueError: if ``cryptography`` is not installed, or this method is called by a non-cryptography algorithm
         :raises InvalidKeyError: if the key doesn't match the expected key classes
         """
-        if not has_crypto or self._crypto_key_types is None:
+        if self._crypto_key_types is None or not _crypto_available():
             raise ValueError(
                 "This method requires the cryptography library, and should only be used by cryptography-based algorithms."
             )
@@ -326,7 +408,17 @@ class HMACAlgorithm(Algorithm):
 
     @staticmethod
     def _is_der_key(key_bytes: bytes) -> bool:
-        if not has_crypto:
+        # DER public keys (SubjectPublicKeyInfo or PKCS#1) and X.509
+        # certificates are all ASN.1 SEQUENCEs, so their first byte is always
+        # 0x30 (X.690, 8.1.2). Anything else cannot be one, and returning here
+        # means most HMAC secrets never import cryptography.
+        if not key_bytes.startswith(b"\x30"):
+            return False
+
+        # Parsing DER needs cryptography. Without it, DER keys cannot be
+        # detected and are accepted, as before; asymmetric algorithms need it
+        # too, so no working setup has an asymmetric key in use.
+        if not _crypto_available():
             return False
 
         try:
@@ -497,7 +589,31 @@ class HMACAlgorithm(Algorithm):
         return hmac.compare_digest(sig, self.sign(msg, key))
 
 
-if has_crypto:
+_T = TypeVar("_T")
+
+
+class _LazyClassAttribute(Generic[_T]):
+    """
+    A class attribute that is computed on first access, then stored on the
+    class. The cryptography-backed algorithms use it for class attributes
+    whose values come from cryptography, so that defining those classes does
+    not resolve the lazy cryptography imports above.
+    """
+
+    def __init__(self, compute: Callable[[], _T]) -> None:
+        self._compute = compute
+
+    def __set_name__(self, owner: type, name: str) -> None:
+        self._owner = owner
+        self._name = name
+
+    def __get__(self, instance: object, owner: type | None = None) -> _T:
+        value = self._compute()
+        setattr(self._owner, self._name, value)
+        return value
+
+
+if _crypto_installed:
 
     class RSAAlgorithm(Algorithm):
         """
@@ -505,13 +621,21 @@ if has_crypto:
         RSASSA-PKCS-v1_5 and the specified hash function.
         """
 
-        SHA256: ClassVar[type[hashes.HashAlgorithm]] = hashes.SHA256
-        SHA384: ClassVar[type[hashes.HashAlgorithm]] = hashes.SHA384
-        SHA512: ClassVar[type[hashes.HashAlgorithm]] = hashes.SHA512
+        SHA256: _LazyClassAttribute[type[hashes.HashAlgorithm]] = _LazyClassAttribute(
+            lambda: hashes.SHA256
+        )
+        SHA384: _LazyClassAttribute[type[hashes.HashAlgorithm]] = _LazyClassAttribute(
+            lambda: hashes.SHA384
+        )
+        SHA512: _LazyClassAttribute[type[hashes.HashAlgorithm]] = _LazyClassAttribute(
+            lambda: hashes.SHA512
+        )
 
-        _crypto_key_types = cast(
-            tuple[type[AllowedKeys], ...],
-            get_args(Union[RSAPrivateKey, RSAPublicKey]),
+        _crypto_key_types = _LazyClassAttribute(
+            lambda: cast(
+                tuple[type[AllowedKeys], ...],
+                get_args(Union[RSAPrivateKey, RSAPublicKey]),
+            )
         )
         _MIN_KEY_SIZE: ClassVar[int] = 2048
 
@@ -696,13 +820,21 @@ if has_crypto:
         ECDSA and the specified hash function
         """
 
-        SHA256: ClassVar[type[hashes.HashAlgorithm]] = hashes.SHA256
-        SHA384: ClassVar[type[hashes.HashAlgorithm]] = hashes.SHA384
-        SHA512: ClassVar[type[hashes.HashAlgorithm]] = hashes.SHA512
+        SHA256: _LazyClassAttribute[type[hashes.HashAlgorithm]] = _LazyClassAttribute(
+            lambda: hashes.SHA256
+        )
+        SHA384: _LazyClassAttribute[type[hashes.HashAlgorithm]] = _LazyClassAttribute(
+            lambda: hashes.SHA384
+        )
+        SHA512: _LazyClassAttribute[type[hashes.HashAlgorithm]] = _LazyClassAttribute(
+            lambda: hashes.SHA512
+        )
 
-        _crypto_key_types = cast(
-            tuple[type[AllowedKeys], ...],
-            get_args(Union[EllipticCurvePrivateKey, EllipticCurvePublicKey]),
+        _crypto_key_types = _LazyClassAttribute(
+            lambda: cast(
+                tuple[type[AllowedKeys], ...],
+                get_args(Union[EllipticCurvePrivateKey, EllipticCurvePublicKey]),
+            )
         )
 
         def __init__(
@@ -948,16 +1080,18 @@ if has_crypto:
         This class requires ``cryptography>=2.6`` to be installed.
         """
 
-        _crypto_key_types = cast(
-            tuple[type[AllowedKeys], ...],
-            get_args(
-                Union[
-                    Ed25519PrivateKey,
-                    Ed25519PublicKey,
-                    Ed448PrivateKey,
-                    Ed448PublicKey,
-                ]
-            ),
+        _crypto_key_types = _LazyClassAttribute(
+            lambda: cast(
+                tuple[type[AllowedKeys], ...],
+                get_args(
+                    Union[
+                        Ed25519PrivateKey,
+                        Ed25519PublicKey,
+                        Ed448PrivateKey,
+                        Ed448PublicKey,
+                    ]
+                ),
+            )
         )
 
         def __init__(self, **kwargs: Any) -> None:

@@ -17,6 +17,17 @@ Fixed
 Changed
 ~~~~~~~
 
+- On Python 3.15+, import ``cryptography`` lazily (PEP 810), when an
+  algorithm that needs it is first used rather than on ``import jwt``.
+  Applications that only use HMAC no longer load it, which makes
+  ``import jwt`` about a third faster and saves about 6 MB of memory when
+  ``cryptography`` is installed. As a result, ``PyJWS`` only calls
+  ``jwt.algorithms.get_default_algorithms()`` when it first uses an algorithm
+  that needs ``cryptography``, so replacing that function no longer changes
+  which algorithms it offers; use ``PyJWS.register_algorithm`` instead.
+  Reading ``jwt.algorithms.has_crypto`` imports ``cryptography``, since that
+  is the only way to tell whether it is usable
+  (`#1250 <https://github.com/jpadilla/pyjwt/issues/1250>`__).
 - Add public ``jwt.decode`` regression coverage for AWS ALB-style padded
   ES256 tokens, including rejection of tampered payloads and signatures,
   in `#1211 <https://github.com/jpadilla/pyjwt/pull/1211>`__.
