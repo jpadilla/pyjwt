@@ -902,9 +902,7 @@ if has_crypto:
 
             d = base64url_decode(obj.get("d"))
             if len(d) != len(x):
-                raise InvalidKeyError(
-                    "D should be {} bytes for curve {}", len(x), curve
-                )
+                raise InvalidKeyError(f"D should be {len(x)} bytes for curve {curve}")
 
             return EllipticCurvePrivateNumbers(
                 int.from_bytes(d, byteorder="big"), public_numbers

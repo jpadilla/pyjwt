@@ -13,6 +13,10 @@ Fixed
 - Raise ``InvalidKeyError`` instead of ``UnsupportedAlgorithm`` when an EC
   key uses a curve the cryptography backend doesn't support, and skip the
   P-192 tests on such backends (`#1153 <https://github.com/jpadilla/pyjwt/issues/1153>`__).
+- Format the ``InvalidKeyError`` raised when an EC JWK has a ``d`` of the
+  wrong length, which previously rendered as a tuple with unsubstituted
+  ``{}`` placeholders
+  (`#1273 <https://github.com/jpadilla/pyjwt/pull/1273>`__).
 
 Changed
 ~~~~~~~
