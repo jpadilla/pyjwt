@@ -489,7 +489,11 @@ class TestAlgorithms:
 
         # EC private key length invalid
         for curve, point in valid_points.items():
-            with pytest.raises(InvalidKeyError):
+            coord_length = len(base64url_decode(point["x"]))
+            with pytest.raises(
+                InvalidKeyError,
+                match=f"D should be {coord_length} bytes for curve {curve}",
+            ):
                 algo.from_jwk(
                     f'{{"kty": "EC", "crv": "{curve}", "x": "{point["x"]}", "y": "{point["y"]}", "d": "dGVzdA=="}}'
                 )
