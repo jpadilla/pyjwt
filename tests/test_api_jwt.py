@@ -13,6 +13,7 @@ import jwt as pyjwt
 from jwt.algorithms import get_default_algorithms
 from jwt.types import Options
 from jwt.api_jwk import PyJWK
+from jwt.api_jws import PyJWS
 from jwt.api_jwt import PyJWT
 from jwt.exceptions import (
     DecodeError,
@@ -373,10 +374,10 @@ class TestJWT:
     def test_decode_raises_clean_error_if_claim_is_non_numeric_type(
         self, jwt: PyJWT, claim: str, value: object
     ) -> None:
-        # A structured/None exp/nbf/iat must raise a PyJWTError subclass, not
-        # leak the runtime errors int() raises for unconvertible JSON values.
+        # Sign the raw payload to cover tokens with Infinity emitted by older
+        # encoders as well as tokens with other invalid time claim values.
         secret = "secret"
-        jwt_message = jwt.encode({claim: value}, secret)
+        jwt_message = PyJWS().encode(json.dumps({claim: value}).encode(), secret)
 
         expected = InvalidIssuedAtError if claim == "iat" else DecodeError
         with pytest.raises(expected) as exc:
@@ -856,6 +857,13 @@ class TestJWT:
             options={"verify_nbf": False},
             algorithms=["HS256"],
         )
+
+    @pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
+    def test_encode_rejects_non_finite_payload_values(
+        self, jwt: PyJWT, value: float
+    ) -> None:
+        with pytest.raises(ValueError, match="Out of range float values"):
+            jwt.encode({"score": value}, "a" * 32)
 
     def test_custom_json_encoder(self, jwt: PyJWT) -> None:
         class CustomJSONEncoder(json.JSONEncoder):

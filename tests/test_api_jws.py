@@ -904,6 +904,13 @@ class TestJWS:
         with pytest.raises((TypeError, ValueError)):
             jws.decode(token, "secret", options="something")  # type: ignore[arg-type]
 
+    @pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
+    def test_encode_rejects_non_finite_header_values(
+        self, jws: PyJWS, payload: bytes, value: float
+    ) -> None:
+        with pytest.raises(ValueError, match="Out of range float values"):
+            jws.encode(payload, "a" * 32, headers={"score": value})
+
     def test_custom_json_encoder(self, jws: PyJWS, payload: bytes) -> None:
         class CustomJSONEncoder(json.JSONEncoder):
             def default(self, o: object) -> str:
