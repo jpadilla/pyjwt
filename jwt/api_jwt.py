@@ -171,6 +171,7 @@ class PyJWT:
             payload,
             separators=(",", ":"),
             cls=json_encoder,
+            allow_nan=False,
         ).encode("utf-8")
 
     def decode_complete(
