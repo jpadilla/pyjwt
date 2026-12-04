@@ -20,6 +20,9 @@ Changed
 - Add public ``jwt.decode`` regression coverage for AWS ALB-style padded
   ES256 tokens, including rejection of tampered payloads and signatures,
   in `#1211 <https://github.com/jpadilla/pyjwt/pull/1211>`__.
+- Make HMAC key preparation faster for ordinary secrets: skip the PEM marker
+  scan and the JWK JSON parse when the key cannot contain them, in
+  `#1278 <https://github.com/jpadilla/pyjwt/pull/1278>`__.
 
 `v2.15.1 <https://github.com/jpadilla/pyjwt/compare/2.15.0...2.15.1>`__
 -----------------------------------------------------------------------

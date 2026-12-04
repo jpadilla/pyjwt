@@ -349,8 +349,10 @@ class HMACAlgorithm(Algorithm):
         if len(key_bytes) == 0:
             raise InvalidKeyError("HMAC key must not be empty.")
 
+        # Every PEM marker starts with "----". These checks run on every HMAC
+        # sign and verify, and bytes.find() is faster than "in" for them.
         if (
-            is_pem_format(key_bytes)
+            (key_bytes.find(b"----") != -1 and is_pem_format(key_bytes))
             or is_ssh_key(key_bytes)
             or self._is_der_key(key_bytes)
         ):
@@ -365,7 +367,12 @@ class HMACAlgorithm(Algorithm):
         # arbitrary bytes as a valid secret. Other algorithms reject
         # non-key-shaped input naturally. Even a symmetric (kty=oct) JWK
         # should be loaded via PyJWK / from_jwk rather than fed as raw JSON
-        # bytes (whose contents are not the secret material).
+        # bytes (whose contents are not the secret material). Only a JSON
+        # object or array can hold a "kty" member, and "{" and "[" are the
+        # same byte in every encoding that json.loads() detects.
+        if key_bytes.find(b"{") == -1 and key_bytes.find(b"[") == -1:
+            return key_bytes
+
         try:
             jwk_obj = json.loads(key_bytes, parse_int=lambda _: 0)
         except RecursionError:
