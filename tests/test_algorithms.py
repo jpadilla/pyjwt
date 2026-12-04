@@ -293,6 +293,25 @@ class TestAlgorithms:
 
         assert algo.prepare_key(key) == key
 
+    @pytest.mark.parametrize(
+        "key",
+        [
+            b"my-secret",
+            b"my----secret",
+            b"-----not a PEM block-----",
+            b'"kty": "RSA"',
+            b"{not json",
+            b"[1, 2, 3]",
+        ],
+    )
+    def test_hmac_prepare_key_returns_non_pem_non_jwk_secrets_unchanged(
+        self, key: bytes
+    ) -> None:
+        algo = HMACAlgorithm(HMACAlgorithm.SHA256)
+
+        assert algo.prepare_key(key) == key
+        assert algo.prepare_key(key.decode()) == key
+
     def test_hmac_prepare_key_rejects_deep_jwk_object(self) -> None:
         algo = HMACAlgorithm(HMACAlgorithm.SHA256)
         key = b'{"kty":"RSA","nested":' + b"[" * 1100 + b"0" + b"]" * 1100 + b"}"
