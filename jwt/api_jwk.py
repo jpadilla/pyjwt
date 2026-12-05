@@ -62,6 +62,9 @@ class PyJWK:
                     algorithm = "EdDSA"
                 else:
                     raise InvalidKeyError(f"Unsupported crv: {crv}")
+            elif kty == "AKP":
+                # RFC 9964 Section 3: "alg" is REQUIRED for AKP keys.
+                raise InvalidKeyError(f"alg is not found: {self._jwk_data}")
             else:
                 raise InvalidKeyError(f"Unsupported kty: {kty}")
 

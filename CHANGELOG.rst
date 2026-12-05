@@ -7,6 +7,14 @@ This project adheres to `Semantic Versioning <https://semver.org/>`__.
 `Unreleased <https://github.com/jpadilla/pyjwt/compare/2.15.1...HEAD>`__
 -------------------------------------------------------------------------
 
+Added
+~~~~~
+
+- Add the ``ML-DSA-44``, ``ML-DSA-65`` and ``ML-DSA-87`` post-quantum
+  signature algorithms and ``AKP`` JWKs from RFC 9964, available with
+  ``cryptography>=48`` on a backend that supports ML-DSA, in
+  `#PRNUM <https://github.com/jpadilla/pyjwt/pull/PRNUM>`__
+
 Fixed
 ~~~~~
 

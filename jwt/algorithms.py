@@ -18,6 +18,11 @@ from typing import (
     overload,
 )
 
+if sys.version_info >= (3, 11):
+    from typing import Never
+else:
+    from typing_extensions import Never
+
 from .exceptions import InvalidKeyError
 from .types import HashlibHash, JWKDict
 from .utils import (
@@ -85,20 +90,56 @@ try:
         # Python 3.9 and lower
         from typing_extensions import TypeAlias
 
+    try:
+        from cryptography.hazmat.primitives.asymmetric.mldsa import (
+            MLDSA44PrivateKey,
+            MLDSA44PublicKey,
+            MLDSA65PrivateKey,
+            MLDSA65PublicKey,
+            MLDSA87PrivateKey,
+            MLDSA87PublicKey,
+        )
+
+        AllowedMLDSAPrivateKeys: TypeAlias = Union[
+            MLDSA44PrivateKey, MLDSA65PrivateKey, MLDSA87PrivateKey
+        ]
+        AllowedMLDSAPublicKeys: TypeAlias = Union[
+            MLDSA44PublicKey, MLDSA65PublicKey, MLDSA87PublicKey
+        ]
+        # cryptography 47 ships the module, but only builds linked against
+        # AWS-LC or BoringSSL can use it. OpenSSL support arrived in 48
+        # (with OpenSSL 3.5 or later).
+        has_mldsa = bool(default_backend().mldsa_supported())
+    except ImportError:  # cryptography < 47
+        AllowedMLDSAPrivateKeys = Never  # type: ignore[misc]
+        AllowedMLDSAPublicKeys = Never  # type: ignore[misc]
+        has_mldsa = False
+
     # Type aliases for convenience in algorithms method signatures
     AllowedRSAKeys: TypeAlias = Union[RSAPrivateKey, RSAPublicKey]
     AllowedECKeys: TypeAlias = Union[EllipticCurvePrivateKey, EllipticCurvePublicKey]
     AllowedOKPKeys: TypeAlias = Union[
         Ed25519PrivateKey, Ed25519PublicKey, Ed448PrivateKey, Ed448PublicKey
     ]
-    AllowedKeys: TypeAlias = Union[AllowedRSAKeys, AllowedECKeys, AllowedOKPKeys]
+    AllowedMLDSAKeys: TypeAlias = Union[AllowedMLDSAPrivateKeys, AllowedMLDSAPublicKeys]
+    AllowedKeys: TypeAlias = Union[
+        AllowedRSAKeys, AllowedECKeys, AllowedOKPKeys, AllowedMLDSAKeys
+    ]
     #: Type alias for allowed ``cryptography`` private keys (requires ``cryptography`` to be installed)
     AllowedPrivateKeys: TypeAlias = Union[
-        RSAPrivateKey, EllipticCurvePrivateKey, Ed25519PrivateKey, Ed448PrivateKey
+        RSAPrivateKey,
+        EllipticCurvePrivateKey,
+        Ed25519PrivateKey,
+        Ed448PrivateKey,
+        AllowedMLDSAPrivateKeys,
     ]
     #: Type alias for allowed ``cryptography`` public keys (requires ``cryptography`` to be installed)
     AllowedPublicKeys: TypeAlias = Union[
-        RSAPublicKey, EllipticCurvePublicKey, Ed25519PublicKey, Ed448PublicKey
+        RSAPublicKey,
+        EllipticCurvePublicKey,
+        Ed25519PublicKey,
+        Ed448PublicKey,
+        AllowedMLDSAPublicKeys,
     ]
 
     if TYPE_CHECKING or bool(os.getenv("SPHINX_BUILD", "")):
@@ -109,18 +150,17 @@ try:
 
     has_crypto = True
 except ModuleNotFoundError:
-    if sys.version_info >= (3, 11):
-        from typing import Never
-    else:
-        from typing_extensions import Never
-
     AllowedRSAKeys = Never  # type: ignore[misc]
     AllowedECKeys = Never  # type: ignore[misc]
     AllowedOKPKeys = Never  # type: ignore[misc]
+    AllowedMLDSAPrivateKeys = Never  # type: ignore[misc]
+    AllowedMLDSAPublicKeys = Never  # type: ignore[misc]
+    AllowedMLDSAKeys = Never  # type: ignore[misc]
     AllowedKeys = Never  # type: ignore[misc]
     AllowedPrivateKeys = Never  # type: ignore[misc]
     AllowedPublicKeys = Never  # type: ignore[misc]
     has_crypto = False
+    has_mldsa = False
 
 
 requires_cryptography = {
@@ -136,6 +176,9 @@ requires_cryptography = {
     "PS384",
     "PS512",
     "EdDSA",
+    "ML-DSA-44",
+    "ML-DSA-65",
+    "ML-DSA-87",
 }
 
 
@@ -167,6 +210,15 @@ def get_default_algorithms() -> dict[str, Algorithm]:
                 "PS384": RSAPSSAlgorithm(RSAPSSAlgorithm.SHA384),
                 "PS512": RSAPSSAlgorithm(RSAPSSAlgorithm.SHA512),
                 "EdDSA": OKPAlgorithm(),
+            }
+        )
+
+    if has_mldsa:
+        default_algorithms.update(
+            {
+                "ML-DSA-44": MLDSAAlgorithm("ML-DSA-44"),
+                "ML-DSA-65": MLDSAAlgorithm("ML-DSA-65"),
+                "ML-DSA-87": MLDSAAlgorithm("ML-DSA-87"),
             }
         )
 
@@ -1124,3 +1176,192 @@ if has_crypto:
                 return private_key
             except ValueError as err:
                 raise InvalidKeyError("Invalid key parameter") from err
+
+    if has_mldsa:
+
+        class MLDSAAlgorithm(Algorithm):
+            """
+            Performs signing and verification operations using ML-DSA
+            (FIPS 204) as specified for JOSE in RFC 9964.
+
+            Signatures use pure ML-DSA with an empty context string, and keys
+            are expressed in JWK form as the ``AKP`` key type with the
+            32-byte seed as the private key.
+
+            This class requires ``cryptography>=48`` built against a backend
+            that supports ML-DSA, such as OpenSSL 3.5 or later.
+            """
+
+            _key_classes: ClassVar[
+                dict[
+                    str,
+                    tuple[type[AllowedMLDSAPrivateKeys], type[AllowedMLDSAPublicKeys]],
+                ]
+            ] = {
+                "ML-DSA-44": (MLDSA44PrivateKey, MLDSA44PublicKey),
+                "ML-DSA-65": (MLDSA65PrivateKey, MLDSA65PublicKey),
+                "ML-DSA-87": (MLDSA87PrivateKey, MLDSA87PublicKey),
+            }
+
+            _crypto_key_types = cast(
+                tuple[type[AllowedKeys], ...],
+                get_args(Union[AllowedMLDSAPrivateKeys, AllowedMLDSAPublicKeys]),
+            )
+
+            def __init__(self, alg: str) -> None:
+                if alg not in self._key_classes:
+                    raise ValueError(f"Unsupported ML-DSA algorithm: {alg}")
+                self.alg = alg
+
+            @classmethod
+            def _alg_for_key(cls, key: object) -> str:
+                for alg, key_classes in cls._key_classes.items():
+                    if isinstance(key, key_classes):
+                        return alg
+                raise InvalidKeyError("Not an ML-DSA public or private key")
+
+            def _validate_key_alg(self, key: AllowedMLDSAKeys) -> None:
+                key_alg = self._alg_for_key(key)
+                if key_alg != self.alg:
+                    raise InvalidKeyError(
+                        f"The key is an {key_alg} key, which cannot be used "
+                        f"with the {self.alg} algorithm"
+                    )
+
+            def prepare_key(
+                self, key: AllowedMLDSAKeys | str | bytes
+            ) -> AllowedMLDSAKeys:
+                if not isinstance(key, (str, bytes)):
+                    self.check_crypto_key_type(key)
+                    self._validate_key_alg(key)
+                    return key
+
+                key_bytes = force_bytes(key)
+
+                loaded_key: PublicKeyTypes | PrivateKeyTypes
+                try:
+                    if b"-----BEGIN PUBLIC" in key_bytes:
+                        loaded_key = load_pem_public_key(key_bytes)
+                    elif b"-----BEGIN PRIVATE" in key_bytes:
+                        loaded_key = load_pem_private_key(key_bytes, password=None)
+                    else:
+                        raise InvalidKeyError("Not a public or private key")
+                except UnsupportedAlgorithm as e:
+                    raise InvalidKeyError(f"Unsupported ML-DSA key: {e}") from e
+                except ValueError as e:
+                    raise InvalidKeyError(f"Invalid ML-DSA key: {e}") from e
+
+                # Explicit check the key to prevent confusing errors from cryptography
+                self.check_crypto_key_type(loaded_key)
+                mldsa_key = cast("AllowedMLDSAKeys", loaded_key)
+                self._validate_key_alg(mldsa_key)
+                return mldsa_key
+
+            def sign(self, msg: bytes, key: AllowedMLDSAPrivateKeys) -> bytes:
+                """
+                Sign a message ``msg`` using the ML-DSA private key ``key``.
+
+                RFC 9964 requires the ML-DSA context string to be empty.
+
+                :param bytes msg: Message to sign
+                :param key: An ML-DSA private key of the size this algorithm uses
+                :return bytes signature: The signature, as bytes
+                """
+                signature: bytes = key.sign(msg)
+                return signature
+
+            def verify(self, msg: bytes, key: AllowedMLDSAKeys, sig: bytes) -> bool:
+                """
+                Verify a given ``msg`` against a signature ``sig`` using the
+                ML-DSA key ``key``.
+
+                :param bytes msg: Message the signature covers
+                :param key: An ML-DSA public or private key
+                :param bytes sig: ML-DSA signature to check ``msg`` against
+                :return bool verified: True if signature is valid, False if not.
+                """
+                public_key: AllowedMLDSAPublicKeys = (
+                    key.public_key()
+                    if isinstance(
+                        key, (MLDSA44PrivateKey, MLDSA65PrivateKey, MLDSA87PrivateKey)
+                    )
+                    else key
+                )
+                try:
+                    public_key.verify(sig, msg)
+                    return True
+                except InvalidSignature:
+                    return False
+
+            @overload
+            @staticmethod
+            def to_jwk(key: AllowedMLDSAKeys, as_dict: Literal[True]) -> JWKDict: ...
+
+            @overload
+            @staticmethod
+            def to_jwk(
+                key: AllowedMLDSAKeys, as_dict: Literal[False] = False
+            ) -> str: ...
+
+            @staticmethod
+            def to_jwk(key: AllowedMLDSAKeys, as_dict: bool = False) -> JWKDict | str:
+                alg = MLDSAAlgorithm._alg_for_key(key)
+
+                obj: JWKDict = {"kty": "AKP", "alg": alg}
+                if isinstance(
+                    key, (MLDSA44PrivateKey, MLDSA65PrivateKey, MLDSA87PrivateKey)
+                ):
+                    obj["pub"] = base64url_encode(
+                        key.public_key().public_bytes_raw()
+                    ).decode()
+                    # RFC 9964 Section 4: the private key is the 32-byte seed.
+                    obj["priv"] = base64url_encode(key.private_bytes_raw()).decode()
+                else:
+                    obj["pub"] = base64url_encode(key.public_bytes_raw()).decode()
+
+                if as_dict:
+                    return obj
+                return json.dumps(obj)
+
+            @staticmethod
+            def from_jwk(jwk: str | JWKDict) -> AllowedMLDSAKeys:
+                try:
+                    if isinstance(jwk, str):
+                        obj = json.loads(jwk)
+                    elif isinstance(jwk, dict):
+                        obj = jwk
+                    else:
+                        raise ValueError
+                except ValueError:
+                    raise InvalidKeyError("Key is not valid JSON") from None
+
+                if obj.get("kty") != "AKP":
+                    raise InvalidKeyError("Not an Algorithm Key Pair")
+
+                # RFC 9964 Section 3: "alg" is REQUIRED for AKP keys, and it
+                # decides how "pub" and "priv" are read.
+                alg = obj.get("alg")
+                if not isinstance(alg, str) or alg not in MLDSAAlgorithm._key_classes:
+                    raise InvalidKeyError(f"Unsupported AKP key alg: {alg}")
+                private_cls, public_cls = MLDSAAlgorithm._key_classes[alg]
+
+                if "pub" not in obj:
+                    raise InvalidKeyError('AKP should have "pub" parameter')
+
+                try:
+                    pub = base64url_decode(obj["pub"])
+                    if "priv" not in obj:
+                        return public_cls.from_public_bytes(pub)
+
+                    seed = base64url_decode(obj["priv"])
+                    # RFC 9964 Section 7.3: the seed length check MUST be performed.
+                    if len(seed) != 32:
+                        raise InvalidKeyError('ML-DSA "priv" must be a 32-byte seed')
+                    private_key = private_cls.from_seed_bytes(seed)
+                except ValueError as err:
+                    raise InvalidKeyError("Invalid key parameter") from err
+
+                # RFC 9964 Section 7.4: reject mismatched "pub" and "priv".
+                if private_key.public_key().public_bytes_raw() != pub:
+                    raise InvalidKeyError("Public key does not match private key")
+                return private_key

@@ -73,6 +73,32 @@ EdDSA encoding and decoding require the ``cryptography`` module. See :ref:`insta
     >>> jwt.decode(encoded, public_key, algorithms=["EdDSA"])
     {'some': 'payload'}
 
+Encoding & Decoding Tokens with ML-DSA (Post-Quantum)
+-----------------------------------------------------
+
+ML-DSA (:rfc:`9964`) needs ``cryptography>=48`` with a backend that supports
+it. See :doc:`algorithms`.
+
+.. code-block:: pycon
+
+    >>> import jwt
+    >>> from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA44PrivateKey
+    >>> private_key = MLDSA44PrivateKey.generate()
+    >>> encoded = jwt.encode({"some": "payload"}, private_key, algorithm="ML-DSA-44")
+    >>> jwt.decode(encoded, private_key.public_key(), algorithms=["ML-DSA-44"])
+    {'some': 'payload'}
+
+Keys can also come from ``AKP`` JWKs:
+
+.. code-block:: pycon
+
+    >>> from jwt.algorithms import MLDSAAlgorithm
+    >>> jwk = MLDSAAlgorithm.to_jwk(private_key.public_key(), as_dict=True)
+    >>> sorted(jwk)
+    ['alg', 'kty', 'pub']
+    >>> jwt.decode(encoded, jwt.PyJWK(jwk))
+    {'some': 'payload'}
+
 Encoding & Decoding Tokens with ES256 (ECDSA)
 ---------------------------------------------
 
