@@ -20,6 +20,9 @@ Changed
 - Add public ``jwt.decode`` regression coverage for AWS ALB-style padded
   ES256 tokens, including rejection of tampered payloads and signatures,
   in `#1211 <https://github.com/jpadilla/pyjwt/pull/1211>`__.
+- Add regression coverage that ``RSAAlgorithm.from_jwk`` rejects a JWK whose
+  ``kty`` is not ``RSA`` even when its RSA parameters are valid,
+  in `#1282 <https://github.com/jpadilla/pyjwt/pull/1282>`__.
 
 `v2.15.1 <https://github.com/jpadilla/pyjwt/compare/2.15.0...2.15.1>`__
 -----------------------------------------------------------------------
