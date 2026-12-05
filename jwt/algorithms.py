@@ -541,7 +541,10 @@ if has_crypto:
 
             try:
                 if key_bytes.startswith(b"ssh-rsa"):
-                    public_key: PublicKeyTypes = load_ssh_public_key(key_bytes)
+                    # cryptography >= 51 can also return an SSH-only key type
+                    # that is not in PublicKeyTypes; check_crypto_key_type()
+                    # rejects it below.
+                    public_key = cast("PublicKeyTypes", load_ssh_public_key(key_bytes))
                     self.check_crypto_key_type(public_key)
                     return cast(RSAPublicKey, public_key)
                 else:
@@ -741,7 +744,8 @@ if has_crypto:
             # the Verifying Key first.
             try:
                 if key_bytes.startswith(b"ecdsa-sha2-"):
-                    public_key: PublicKeyTypes = load_ssh_public_key(key_bytes)
+                    # See note in RSAAlgorithm.prepare_key.
+                    public_key = cast("PublicKeyTypes", load_ssh_public_key(key_bytes))
                 else:
                     public_key = load_pem_public_key(key_bytes)
 
@@ -977,7 +981,8 @@ if has_crypto:
             elif "-----BEGIN PRIVATE" in key_str:
                 loaded_key = load_pem_private_key(key_bytes, password=None)
             elif key_str[0:4] == "ssh-":
-                loaded_key = load_ssh_public_key(key_bytes)
+                # See note in RSAAlgorithm.prepare_key.
+                loaded_key = cast("PublicKeyTypes", load_ssh_public_key(key_bytes))
             else:
                 raise InvalidKeyError("Not a public or private key")
 
