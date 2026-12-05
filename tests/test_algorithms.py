@@ -834,6 +834,28 @@ class TestAlgorithms:
                 algo.from_jwk(keyfile.read())
 
     @crypto_required
+    @pytest.mark.parametrize("kty", ["EC", "oct"])
+    def test_rsa_from_jwk_should_reject_wrong_kty_with_valid_rsa_parameters(
+        self, kty: str
+    ) -> None:
+        algo = RSAAlgorithm(RSAAlgorithm.SHA256)
+
+        with open(key_path("testkey_rsa.pub")) as rsa_key:
+            orig_key = cast(RSAPublicKey, algo.prepare_key(rsa_key.read()))
+
+        jwk = cast("dict[str, str]", algo.to_jwk(orig_key, as_dict=True))
+        assert jwk["kty"] == "RSA"
+        # The key material is a valid RSA public key, only kty is wrong.
+        parsed_key = cast(RSAPublicKey, algo.from_jwk(jwk))
+        assert parsed_key.public_numbers() == orig_key.public_numbers()
+
+        jwk["kty"] = kty
+        with pytest.raises(InvalidKeyError, match="Not an RSA key"):
+            algo.from_jwk(jwk)
+        with pytest.raises(InvalidKeyError, match="Not an RSA key"):
+            algo.from_jwk(json.dumps(jwk))
+
+    @crypto_required
     def test_ec_should_reject_non_string_key(self) -> None:
         algo = ECAlgorithm(ECAlgorithm.SHA256)
 
