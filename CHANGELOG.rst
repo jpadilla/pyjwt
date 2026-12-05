@@ -13,7 +13,7 @@ Added
 - Add the ``ML-DSA-44``, ``ML-DSA-65`` and ``ML-DSA-87`` post-quantum
   signature algorithms and ``AKP`` JWKs from RFC 9964, available with
   ``cryptography>=48`` on a backend that supports ML-DSA, in
-  `#PRNUM <https://github.com/jpadilla/pyjwt/pull/PRNUM>`__
+  `#1283 <https://github.com/jpadilla/pyjwt/pull/1283>`__
 
 Fixed
 ~~~~~
