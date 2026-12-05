@@ -76,7 +76,10 @@ EdDSA encoding and decoding require the ``cryptography`` module. See :ref:`insta
 Encoding & Decoding Tokens with ML-DSA
 --------------------------------------
 
-ML-DSA (FIPS 204) encoding and decoding require ``cryptography >= 48.0.0``.
+ML-DSA (FIPS 204) encoding and decoding require a ``cryptography`` build with
+ML-DSA support: ``cryptography >= 48.0.0`` with OpenSSL 3.5 or later (as in
+the official wheels), or ``cryptography >= 47.0.0`` built against a recent
+AWS-LC or BoringSSL.
 See :ref:`installation_cryptography`. The ``ML-DSA-44``, ``ML-DSA-65`` and
 ``ML-DSA-87`` parameter sets are supported, and each algorithm only accepts
 keys of its own parameter set.

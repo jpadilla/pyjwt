@@ -1,4 +1,7 @@
 import json
+import subprocess
+import sys
+import textwrap
 
 import pytest
 
@@ -417,8 +420,76 @@ class TestPyJWKSet:
         jwk_set = PyJWKSet(keys=[rsa_key, mldsa_key])
         assert [k.key_type for k in jwk_set] == ["RSA"]
 
-        with pytest.raises(PyJWKError, match="cryptography >= 48.0.0"):
+        with pytest.raises(PyJWKError, match="cryptography build with ML-DSA support"):
             PyJWK(mldsa_key)
+
+    @mldsa_required
+    def test_mldsa_disabled_when_backend_lacks_mldsa(self) -> None:
+        # cryptography >= 48 built against OpenSSL < 3.5 imports the mldsa
+        # module fine but raises UnsupportedAlgorithm on first use. jwt must
+        # detect this at import time, leave ML-DSA unregistered, and still
+        # load the other keys of a JWKS that also holds an ML-DSA key. Runs in
+        # a subprocess because the detection happens when jwt is imported.
+        script = textwrap.dedent(
+            """
+            import json, sys
+
+            from cryptography.exceptions import UnsupportedAlgorithm
+            from cryptography.hazmat.primitives.asymmetric import mldsa
+
+            def unsupported(*args, **kwargs):
+                raise UnsupportedAlgorithm("ML-DSA is not supported by this backend")
+
+            for cls in (
+                mldsa.MLDSA44PrivateKey,
+                mldsa.MLDSA65PrivateKey,
+                mldsa.MLDSA87PrivateKey,
+            ):
+                cls.from_seed_bytes = classmethod(unsupported)
+
+            import jwt
+            from jwt.algorithms import get_default_algorithms, has_mldsa
+            from jwt.exceptions import PyJWKError
+
+            assert has_mldsa is False
+            assert not any(a.startswith("ML-DSA") for a in get_default_algorithms())
+
+            rsa_path, mldsa_path = sys.argv[1:3]
+            with open(rsa_path) as f:
+                rsa_key = json.load(f)
+            with open(mldsa_path) as f:
+                mldsa_key = json.load(f)
+
+            jwk_set = jwt.PyJWKSet([rsa_key, mldsa_key])
+            assert [k.key_type for k in jwk_set] == ["RSA"], list(jwk_set)
+
+            try:
+                jwt.PyJWK(mldsa_key)
+            except PyJWKError:
+                pass
+            else:
+                raise AssertionError("PyJWK should raise PyJWKError")
+
+            try:
+                jwt.encode({}, "key", algorithm="ML-DSA-44")
+            except NotImplementedError as e:
+                assert "ML-DSA support" in str(e), e
+            else:
+                raise AssertionError("encode should raise NotImplementedError")
+            """
+        )
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                script,
+                key_path("jwk_rsa_pub.json"),
+                key_path("jwk_akp_key_ML-DSA-44.json"),
+            ],
+            capture_output=True,
+            text=True,
+        )
+        assert result.returncode == 0, result.stderr
 
     @mldsa_required
     def test_akp_jwk_without_alg_raises_invalid_key(self) -> None:

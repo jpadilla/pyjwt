@@ -44,7 +44,7 @@ if has_mldsa:
         MLDSA87PrivateKey,
     )
 
-    from jwt.algorithms import MLDSAAlgorithm
+    from jwt.algorithms import AllowedMLDSAPublicKeys, MLDSAAlgorithm
 
     MLDSAPrivateKey = Union[MLDSA44PrivateKey, MLDSA65PrivateKey, MLDSA87PrivateKey]
 
@@ -2202,3 +2202,115 @@ class TestMLDSAAlgorithms:
         assert jwt.decode(token, priv_key.public_key(), algorithms=["ML-DSA-44"]) == {
             "a": 1
         }
+
+    @pytest.mark.parametrize("seed_len", (0, 16, 31, 33, 64))
+    def test_mldsa_from_jwk_should_reject_wrong_seed_length(
+        self, seed_len: int
+    ) -> None:
+        jwk = MLDSAAlgorithm.to_jwk(MLDSA44PrivateKey.generate(), as_dict=True)
+        jwk["priv"] = base64url_encode(b"\x00" * seed_len).decode()
+        with pytest.raises(
+            InvalidKeyError,
+            match=f"private key seed must be 32 bytes, got {seed_len}",
+        ):
+            MLDSAAlgorithm.from_jwk(jwk)
+
+    @pytest.mark.parametrize("include_priv", (False, True))
+    def test_mldsa_from_jwk_should_raise_invalid_key_on_unsupported_backend(
+        self, monkeypatch: pytest.MonkeyPatch, include_priv: bool
+    ) -> None:
+        # Simulates a cryptography build whose backend lacks ML-DSA: key
+        # construction raises UnsupportedAlgorithm, which must surface as
+        # InvalidKeyError so PyJWKSet can skip the key.
+        from cryptography.exceptions import UnsupportedAlgorithm
+
+        def unsupported(*args: Any, **kwargs: Any) -> Any:
+            raise UnsupportedAlgorithm("ML-DSA is not supported by this backend")
+
+        jwk = MLDSAAlgorithm.to_jwk(MLDSA44PrivateKey.generate(), as_dict=True)
+        if not include_priv:
+            del jwk["priv"]
+
+        monkeypatch.setattr(MLDSA44PrivateKey, "from_seed_bytes", unsupported)
+        monkeypatch.setattr(
+            MLDSAAlgorithm._PARAMS["ML-DSA-44"][1], "from_public_bytes", unsupported
+        )
+        with pytest.raises(InvalidKeyError, match="Invalid ML-DSA key parameter"):
+            MLDSAAlgorithm.from_jwk(jwk)
+
+
+@mldsa_required
+class TestAlgorithmsRFC9964:
+    """
+    These test vectors were taken from RFC 9964, Appendix A.1
+    (https://www.rfc-editor.org/rfc/rfc9964#appendix-A.1)
+
+    Unlike the round-trip tests above, these use keys and signatures produced
+    by an independent implementation, so they catch encoding mistakes that
+    this library would otherwise agree with itself on.
+    """
+
+    PAYLOAD = (
+        "It\N{RIGHT SINGLE QUOTATION MARK}s a dangerous business, Frodo, "
+        "going out your door."
+    ).encode()
+
+    @staticmethod
+    def load_vector(alg_id: str) -> dict[str, Any]:
+        with open(key_path(f"rfc9964_{alg_id}.json")) as keyfile:
+            return cast(dict[str, Any], json.load(keyfile))
+
+    @pytest.mark.parametrize("alg_id", ("ML-DSA-44", "ML-DSA-65", "ML-DSA-87"))
+    def test_mldsa_verify_should_return_true_for_test_vector(self, alg_id: str) -> None:
+        vector = self.load_vector(alg_id)
+        public_jwk = {k: v for k, v in vector["jwk"].items() if k != "priv"}
+        public_key = cast("AllowedMLDSAPublicKeys", MLDSAAlgorithm.from_jwk(public_jwk))
+
+        decoded = jwt.api_jws.decode_complete(
+            vector["jws"], public_key, algorithms=[alg_id]
+        )
+        assert decoded["header"] == {"alg": alg_id, "kid": vector["jwk"]["kid"]}
+        assert decoded["payload"] == self.PAYLOAD
+
+    @pytest.mark.parametrize("alg_id", ("ML-DSA-44", "ML-DSA-65", "ML-DSA-87"))
+    def test_mldsa_verify_should_return_false_for_tampered_test_vector(
+        self, alg_id: str
+    ) -> None:
+        vector = self.load_vector(alg_id)
+        algo = MLDSAAlgorithm(alg_id)
+        public_key = MLDSAAlgorithm.from_jwk(
+            {k: v for k, v in vector["jwk"].items() if k != "priv"}
+        )
+        header, payload, signature = vector["jws"].split(".")
+        signing_input = f"{header}.{payload}".encode()
+        sig = base64url_decode(signature)
+
+        assert algo.verify(signing_input, public_key, sig)
+        assert not algo.verify(signing_input + b"x", public_key, sig)
+
+    @pytest.mark.parametrize("alg_id", ("ML-DSA-44", "ML-DSA-65", "ML-DSA-87"))
+    def test_mldsa_seed_should_derive_published_public_key(self, alg_id: str) -> None:
+        vector = self.load_vector(alg_id)
+        jwk = vector["jwk"]
+        assert base64url_decode(jwk["priv"]) == bytes(32)
+
+        # from_jwk checks the seed derives "pub"; check it explicitly as well.
+        private_key = cast("MLDSAPrivateKey", MLDSAAlgorithm.from_jwk(jwk))
+        public_bytes = private_key.public_key().public_bytes_raw()
+        assert public_bytes == base64url_decode(jwk["pub"])
+
+        # And the key exported back to a JWK matches the published one.
+        exported = MLDSAAlgorithm.to_jwk(private_key, as_dict=True)
+        assert exported["pub"] == jwk["pub"]
+        assert exported["priv"] == jwk["priv"]
+
+    @pytest.mark.parametrize("alg_id", ("ML-DSA-44", "ML-DSA-65", "ML-DSA-87"))
+    def test_mldsa_pyjwk_should_load_test_vector(self, alg_id: str) -> None:
+        vector = self.load_vector(alg_id)
+        jwk = jwt.PyJWK(vector["jwk"])
+        assert jwk.algorithm_name == alg_id
+        assert jwk.key_id == vector["jwk"]["kid"]
+        assert jwk.key_type == "AKP"
+
+        payload = jwt.api_jws.decode(vector["jws"], jwk, algorithms=[alg_id])
+        assert payload == self.PAYLOAD

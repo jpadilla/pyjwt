@@ -122,8 +122,9 @@ class PyJWS:
                 ) from e
             if has_crypto and not has_mldsa and alg_name in requires_mldsa:
                 raise NotImplementedError(
-                    f"Algorithm '{alg_name}' requires cryptography >= 48.0.0 with ML-DSA support. "
-                    "Please upgrade: pip install 'cryptography>=48.0.0'"
+                    f"Algorithm '{alg_name}' requires a cryptography build with ML-DSA support "
+                    "(cryptography >= 48.0.0 with OpenSSL >= 3.5, or a recent "
+                    "AWS-LC/BoringSSL build)."
                 ) from e
             raise NotImplementedError("Algorithm not supported") from e
 

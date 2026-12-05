@@ -11,9 +11,12 @@ Added
 ~~~~~
 
 - Add the post-quantum ``ML-DSA-44``, ``ML-DSA-65`` and ``ML-DSA-87``
-  signature algorithms (FIPS 204), including ``AKP`` JWK support. Requires
-  ``cryptography >= 48.0.0``; on older versions the algorithms are not
-  registered and ML-DSA JWKs are skipped by ``PyJWKSet``.
+  signature algorithms (FIPS 204), including ``AKP`` JWK support. Requires a
+  ``cryptography`` build with ML-DSA support: ``cryptography >= 48.0.0`` with
+  OpenSSL 3.5 or later (as in the official wheels), or
+  ``cryptography >= 47.0.0`` built against a recent AWS-LC or BoringSSL.
+  Without it the algorithms are not registered and ML-DSA JWKs are skipped by
+  ``PyJWKSet``.
 
 Fixed
 ~~~~~

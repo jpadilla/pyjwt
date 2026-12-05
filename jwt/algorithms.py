@@ -91,17 +91,8 @@ try:
         # Python 3.9 and lower
         from typing_extensions import TypeAlias
 
-    # ML-DSA (post-quantum, FIPS 204) — requires cryptography >= 48.0.0
+    # ML-DSA (post-quantum, FIPS 204)
     try:
-        import cryptography
-
-        # 47.x ships the mldsa module but only works when built against AWS-LC
-        # or BoringSSL; standard OpenSSL builds import it fine, then raise
-        # UnsupportedAlgorithm when signing. OpenSSL support arrived in 48.0.0,
-        # so an import check alone would wrongly enable ML-DSA on 47.x.
-        if int(cryptography.__version__.split(".")[0]) < 48:
-            raise ImportError("ML-DSA requires cryptography >= 48.0.0")
-
         from cryptography.hazmat.primitives.asymmetric.mldsa import (
             MLDSA44PrivateKey,
             MLDSA44PublicKey,
@@ -110,6 +101,14 @@ try:
             MLDSA87PrivateKey,
             MLDSA87PublicKey,
         )
+
+        # Whether ML-DSA works depends on the backend cryptography was built
+        # against (OpenSSL >= 3.5 with cryptography >= 48, or AWS-LC/BoringSSL
+        # with cryptography >= 47), not just on the cryptography version: the module imports fine on
+        # unsupported builds, then raises UnsupportedAlgorithm on first use.
+        # Probe the backend once so the algorithms are only registered when
+        # they actually work.
+        MLDSA44PrivateKey.from_seed_bytes(bytes(32))
 
         AllowedMLDSAPrivateKeys: TypeAlias = Union[
             MLDSA44PrivateKey, MLDSA65PrivateKey, MLDSA87PrivateKey
@@ -121,8 +120,9 @@ try:
             AllowedMLDSAPrivateKeys, AllowedMLDSAPublicKeys
         ]
         has_mldsa = True
-    except ImportError:
-        # cryptography is installed but is < 48.0.0
+    except (ImportError, UnsupportedAlgorithm):
+        # cryptography is installed but lacks the mldsa module, or its backend
+        # does not support ML-DSA
         AllowedMLDSAPrivateKeys: TypeAlias = Never  # type: ignore[misc,no-redef]
         AllowedMLDSAPublicKeys: TypeAlias = Never  # type: ignore[misc,no-redef]
         AllowedMLDSAKeys: TypeAlias = Never  # type: ignore[misc,no-redef]
@@ -193,7 +193,7 @@ requires_cryptography = {
     "ML-DSA-87",
 }
 
-#: Algorithms that need cryptography >= 48.0.0 (ML-DSA support).
+#: Algorithms that need a cryptography build with ML-DSA support.
 #: These are a subset of ``requires_cryptography``.
 requires_mldsa = {
     "ML-DSA-44",
@@ -1204,7 +1204,10 @@ if has_crypto:
             Performs signing and verification using ML-DSA (Module-Lattice-Based
             Digital Signature Algorithm, FIPS 204).
 
-            This class requires ``cryptography >= 48.0.0`` to be installed.
+            This class requires a ``cryptography`` build with ML-DSA support:
+            ``cryptography >= 48.0.0`` with OpenSSL 3.5 or later (as in the
+            official wheels), or ``cryptography >= 47.0.0`` built against a
+            recent AWS-LC or BoringSSL.
 
             :param alg_id: One of ``"ML-DSA-44"``, ``"ML-DSA-65"``, or ``"ML-DSA-87"``.
             :type alg_id: str
@@ -1389,11 +1392,17 @@ if has_crypto:
                         f"{alg} public key must be {expected_len} bytes, got {len(pub)}"
                     )
 
+                # RFC 9964 Sections 4 and 7.3: "priv" MUST be the 32-byte seed.
+                if priv is not None and len(priv) != 32:
+                    raise InvalidKeyError(
+                        f"{alg} private key seed must be 32 bytes, got {len(priv)}"
+                    )
+
                 try:
                     if priv is None:
                         return pub_cls.from_public_bytes(pub)
                     private_key = priv_cls.from_seed_bytes(priv)
-                except (ValueError, TypeError) as err:
+                except (ValueError, TypeError, UnsupportedAlgorithm) as err:
                     raise InvalidKeyError("Invalid ML-DSA key parameter") from err
 
                 # Validate that the stored public key matches the seed

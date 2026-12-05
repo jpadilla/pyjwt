@@ -22,10 +22,12 @@ This library currently supports:
 * ML-DSA-65 - Module-Lattice-Based Digital Signature Algorithm (FIPS 204), NIST security category 3
 * ML-DSA-87 - Module-Lattice-Based Digital Signature Algorithm (FIPS 204), NIST security category 5
 
-The ML-DSA algorithms are post-quantum signature schemes and require
-``cryptography >= 48.0.0``. With older versions of ``cryptography`` they are
-not registered; JWKs using them are skipped by ``PyJWKSet`` and raise
-``PyJWKError`` when loaded with ``PyJWK``.
+The ML-DSA algorithms are post-quantum signature schemes and require a
+``cryptography`` build with ML-DSA support: ``cryptography >= 48.0.0`` with
+OpenSSL 3.5 or later (as in the official wheels), or ``cryptography >= 47.0.0``
+built against a recent AWS-LC or BoringSSL. Without ML-DSA support the
+algorithms are not registered; JWKs using them are skipped by ``PyJWKSet`` and
+raise ``PyJWKError`` when loaded with ``PyJWK``.
 
 Minimum Key Length Requirements
 -------------------------------

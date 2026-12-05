@@ -95,8 +95,9 @@ class PyJWK:
         # the key instead of failing the whole set on older cryptography.
         if has_crypto and not has_mldsa and algorithm in requires_mldsa:
             raise PyJWKError(
-                f"{algorithm} requires cryptography >= 48.0.0 with ML-DSA support. "
-                "Please upgrade: pip install 'cryptography>=48.0.0'"
+                f"{algorithm} requires a cryptography build with ML-DSA support "
+                "(cryptography >= 48.0.0 with OpenSSL >= 3.5, or a recent "
+                "AWS-LC/BoringSSL build)."
             )
 
         self.algorithm_name = algorithm
