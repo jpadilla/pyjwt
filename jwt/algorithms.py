@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import functools
 import hashlib
 import hmac
 import json
@@ -9,9 +10,11 @@ from abc import ABC, abstractmethod
 from typing import (
     TYPE_CHECKING,
     Any,
+    Callable,
     ClassVar,
     Literal,
     NoReturn,
+    TypeVar,
     Union,
     cast,
     get_args,
@@ -137,6 +140,23 @@ requires_cryptography = {
     "PS512",
     "EdDSA",
 }
+
+_T = TypeVar("_T")
+
+
+def _wrap_jwk_errors(
+    from_jwk: Callable[[str | JWKDict], _T],
+) -> Callable[[str | JWKDict], _T]:
+    """Report a malformed or unusable JWK member as ``InvalidKeyError``."""
+
+    @functools.wraps(from_jwk)
+    def wrapper(jwk: str | JWKDict) -> _T:
+        try:
+            return from_jwk(jwk)
+        except (TypeError, ValueError) as err:
+            raise InvalidKeyError(f"Unable to construct key from JWK: {err}") from err
+
+    return wrapper
 
 
 def get_default_algorithms() -> dict[str, Algorithm]:
@@ -460,6 +480,7 @@ class HMACAlgorithm(Algorithm):
             return json.dumps(jwk)
 
     @staticmethod
+    @_wrap_jwk_errors
     def from_jwk(jwk: str | JWKDict) -> bytes:
         try:
             if isinstance(jwk, str):
@@ -608,6 +629,7 @@ if has_crypto:
                 return json.dumps(obj)
 
         @staticmethod
+        @_wrap_jwk_errors
         def from_jwk(jwk: str | JWKDict) -> AllowedRSAKeys:
             try:
                 if isinstance(jwk, str):
@@ -837,6 +859,7 @@ if has_crypto:
                 return json.dumps(obj)
 
         @staticmethod
+        @_wrap_jwk_errors
         def from_jwk(jwk: str | JWKDict) -> AllowedECKeys:
             try:
                 if isinstance(jwk, str):
@@ -1081,6 +1104,7 @@ if has_crypto:
             raise InvalidKeyError("Not a public or private key")
 
         @staticmethod
+        @_wrap_jwk_errors
         def from_jwk(jwk: str | JWKDict) -> AllowedOKPKeys:
             try:
                 if isinstance(jwk, str):
