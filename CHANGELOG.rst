@@ -15,7 +15,7 @@ Fixed
   P-192 tests on such backends (`#1153 <https://github.com/jpadilla/pyjwt/issues/1153>`__).
 - Fix ``mypy`` errors with ``cryptography`` 51, whose ``load_ssh_public_key``
   can also return ``MLDSA44Ed25519PublicKey``, a type outside
-  ``PublicKeyTypes`` (`#PRNUM <https://github.com/jpadilla/pyjwt/pull/PRNUM>`__).
+  ``PublicKeyTypes`` (`#1284 <https://github.com/jpadilla/pyjwt/pull/1284>`__).
 
 Changed
 ~~~~~~~
