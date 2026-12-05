@@ -1,4 +1,5 @@
 import json
+from typing import Any
 
 import pytest
 
@@ -221,6 +222,80 @@ class TestPyJWK:
     def test_missing_crypto_library_raises_missing_cryptography_error(self) -> None:
         with pytest.raises(MissingCryptographyError):
             PyJWK({"kty": "dummy"}, algorithm="RS256")
+
+    @pytest.mark.parametrize(
+        ("key_file", "changes", "expected_error", "expected_message"),
+        [
+            (
+                "jwk_rsa_key.json",
+                {"kty": None},
+                InvalidKeyError,
+                "kty is not found (kid='bilbo.baggins@hobbiton.example')",
+            ),
+            (
+                "jwk_okp_key_Ed25519.json",
+                {"crv": None},
+                InvalidKeyError,
+                "crv is not found (kty='OKP')",
+            ),
+            (
+                "jwk_rsa_key.json",
+                {"alg": "RS999"},
+                PyJWKError,
+                "Unable to find an algorithm for key "
+                "(kty='RSA', alg='RS999', kid='bilbo.baggins@hobbiton.example')",
+            ),
+            (
+                "jwk_ec_key_P-256.json",
+                {"alg": "ES999"},
+                PyJWKError,
+                "Unable to find an algorithm for key "
+                "(kty='EC', crv='P-256', alg='ES999', "
+                "kid='bilbo.baggins.256@hobbiton.example')",
+            ),
+            (
+                "jwk_hmac.json",
+                {"alg": "HS999"},
+                PyJWKError,
+                "Unable to find an algorithm for key "
+                "(kty='oct', alg='HS999', kid='018c0ae5-4d9b-471b-bfd6-eef314bc7037')",
+            ),
+        ],
+    )
+    def test_error_messages_should_not_include_key_material(
+        self,
+        key_file: str,
+        changes: dict[str, Any],
+        expected_error: type[Exception],
+        expected_message: str,
+    ) -> None:
+        with open(key_path(key_file)) as keyfile:
+            key_data = json.load(keyfile)
+        for name, value in changes.items():
+            if value is None:
+                del key_data[name]
+            else:
+                key_data[name] = value
+
+        with pytest.raises(expected_error) as err:
+            PyJWK(key_data)
+
+        message = str(err.value)
+        assert message == expected_message
+        # No key material (private or public) may appear in the message.
+        for name, value in key_data.items():
+            if name not in ("kty", "crv", "alg", "kid", "use"):
+                assert value not in message, f"{name!r} leaked into the message"
+
+    def test_error_message_should_not_include_non_string_identifying_members(
+        self,
+    ) -> None:
+        # A malformed JWK could put a structure in "kid"; only string values
+        # are shown, so nothing nested in it can leak.
+        key_data = {"kid": {"d": "secret-value"}, "d": "secret-value"}
+        with pytest.raises(InvalidKeyError) as err:
+            PyJWK(key_data)
+        assert str(err.value) == "kty is not found"
 
 
 class TestPyJWKSet:

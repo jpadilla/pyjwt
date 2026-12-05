@@ -13,6 +13,10 @@ Fixed
 - Raise ``InvalidKeyError`` instead of ``UnsupportedAlgorithm`` when an EC
   key uses a curve the cryptography backend doesn't support, and skip the
   P-192 tests on such backends (`#1153 <https://github.com/jpadilla/pyjwt/issues/1153>`__).
+- ``PyJWK`` error messages no longer include the whole JWK, which could put
+  private key material (such as ``d`` or ``k``) into logs. The messages for a
+  missing ``kty``, a missing ``crv`` and an unknown algorithm now show only the
+  ``kty``, ``crv``, ``alg`` and ``kid`` members.
 
 Changed
 ~~~~~~~
