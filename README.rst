@@ -47,6 +47,12 @@ Usage
     >>> jwt.decode(encoded, "secret", algorithms=["HS256"])
     {'some': 'payload'}
 
+Run it now, within your browser:
+
+.. image:: https://env.now/badges/run-now.svg
+   :target: https://env.now/bash+python/gh/jpadilla/pyjwt?entrypoint=bootup.run
+   :alt: Run now on env.now
+
 Documentation
 -------------
 

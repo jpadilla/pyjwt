@@ -1,0 +1,23 @@
+#!/bin/sh
+set -eu
+
+cd "$(dirname "$0")"
+exec python3 - <<'PY'
+import jwt
+
+# This public example key is for the demo only.
+key = "env.now-demo-only-key-" * 3
+token = jwt.encode({"sub": "Ada", "role": "reader"}, key, algorithm="HS256")
+print("Token:", token)
+print("Verified:", jwt.decode(token, key, algorithms=["HS256"]))
+
+header, payload, signature = token.split(".")
+changed_signature = ("A" if signature[0] != "A" else "B") + signature[1:]
+tampered = ".".join([header, payload, changed_signature])
+try:
+    jwt.decode(tampered, key, algorithms=["HS256"])
+except jwt.InvalidSignatureError:
+    print("Tampered signature rejected")
+else:
+    raise RuntimeError("The tampered signature was unexpectedly accepted")
+PY
