@@ -14,6 +14,7 @@ from .exceptions import (
     PyJWTError,
 )
 from .types import JWKDict
+from .utils import _jwk_label
 
 
 class PyJWK:
@@ -29,15 +30,16 @@ class PyJWK:
         :raises PyJWKError: If unable to find an algorithm for the key.
         """
         self._jwk_data = jwk_data
+        label = _jwk_label(self._jwk_data)
 
         kty = self._jwk_data.get("kty", None)
         if not kty:
-            raise InvalidKeyError(f"kty is not found: {self._jwk_data}")
+            raise InvalidKeyError(f"kty is not found{label}")
 
         if not algorithm and isinstance(self._jwk_data, dict):
             algorithm = self._jwk_data.get("alg", None)
 
-        if not algorithm:
+        if algorithm is None or algorithm == "":
             # Determine alg with kty (and crv).
             crv = self._jwk_data.get("crv", None)
             if kty == "EC":
@@ -50,20 +52,26 @@ class PyJWK:
                 elif crv == "secp256k1":
                     algorithm = "ES256K"
                 else:
-                    raise InvalidKeyError(f"Unsupported crv: {crv}")
+                    raise InvalidKeyError(f"Unsupported crv{label}")
             elif kty == "RSA":
                 algorithm = "RS256"
             elif kty == "oct":
                 algorithm = "HS256"
             elif kty == "OKP":
                 if not crv:
-                    raise InvalidKeyError(f"crv is not found: {self._jwk_data}")
+                    raise InvalidKeyError(f"crv is not found{label}")
                 if crv == "Ed25519":
                     algorithm = "EdDSA"
                 else:
-                    raise InvalidKeyError(f"Unsupported crv: {crv}")
+                    raise InvalidKeyError(f"Unsupported crv{label}")
             else:
-                raise InvalidKeyError(f"Unsupported kty: {kty}")
+                raise InvalidKeyError(f"Unsupported kty{label}")
+
+        if not isinstance(algorithm, str):
+            raise PyJWKError(
+                f"Unable to find an algorithm for key{label}: "
+                f"alg must be a string, got {type(algorithm).__name__}"
+            )
 
         if algorithm == "none":
             raise InvalidKeyError('A JWK cannot use the "none" algorithm')
@@ -79,7 +87,7 @@ class PyJWK:
             self.Algorithm = get_default_algorithms()[algorithm]
         except KeyError:
             raise PyJWKError(
-                f"Unable to find an algorithm for key: {self._jwk_data}",
+                f"Unable to find an algorithm for key{label}: {algorithm!r}",
             ) from None
 
         try:

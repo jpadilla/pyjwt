@@ -819,6 +819,10 @@ class TestPyJWKClient:
             {"kty": "oct", "alg": "none", "k": "c2VjcmV0", "kid": "unusable"},
             id="alg-none",
         ),
+        pytest.param(
+            {"kty": "oct", "alg": ["HS256"], "k": "c2VjcmV0", "kid": "unusable"},
+            id="alg-list",
+        ),
     ],
 )
 def test_client_skips_unusable_jwk_set_member(unusable: dict[str, Any]) -> None:

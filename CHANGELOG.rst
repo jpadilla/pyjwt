@@ -85,6 +85,13 @@ Fixed
   key without ``k``, and ``PyJWK`` raises ``InvalidKeyError`` for a key whose
   algorithm is ``none``. ``PyJWKSet`` skips such members like other invalid
   keys.
+- ``ECAlgorithm.from_jwk`` and ``OKPAlgorithm.from_jwk`` now raise
+  ``InvalidKeyError`` for a key on a curve the cryptography backend doesn't
+  support, as ``ECAlgorithm.prepare_key`` does, so ``PyJWKSet`` skips such
+  members.
+- Error messages from ``PyJWK``, ``ECAlgorithm.from_jwk`` and
+  ``OKPAlgorithm.from_jwk`` name the key by its ``kid``, ``kty`` and ``crv``
+  instead of including the JWK's members.
 
 Changed
 ~~~~~~~
@@ -106,6 +113,11 @@ Changed
   ``jwt.algorithms`` no longer imports ``rsa_recover_prime_factors``,
   ``rsa_crt_dmp1``, ``rsa_crt_dmq1`` or ``rsa_crt_iqmp``; import them from
   ``cryptography.hazmat.primitives.asymmetric.rsa``.
+- ``PyJWK`` now requires a JWK's ``alg``, when present, to be a string; a
+  JSON ``null`` counts as missing. A missing or empty-string ``alg`` still
+  uses the algorithm derived from ``kty``. Any other value, including an
+  empty JSON array or object, ``0`` and ``false``, raises ``PyJWKError``.
+  ``PyJWKSet`` skips such members like other invalid keys.
 - Add public ``jwt.decode`` regression coverage for AWS ALB-style padded
   ES256 tokens, including rejection of tampered payloads and signatures,
   in `#1211 <https://github.com/jpadilla/pyjwt/pull/1211>`__.

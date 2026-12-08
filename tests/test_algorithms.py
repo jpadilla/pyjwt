@@ -1,7 +1,8 @@
 import base64
 import json
 import struct
-from typing import Callable, Union, cast
+from typing import Any, Callable, Union, cast
+from unittest import mock
 
 import pytest
 
@@ -1303,6 +1304,30 @@ class TestOKPAlgorithms:
         with pytest.raises(InvalidKeyError):
             OKPAlgorithm.from_jwk(jwk)
 
+    @pytest.mark.parametrize("curve", ("Ed25519", "Ed448"))
+    @pytest.mark.parametrize("key_type", ("pub", "key"))
+    def test_okp_from_jwk_unsupported_curve_raises_invalid_key_error(
+        self, curve: str, key_type: str
+    ) -> None:
+        from cryptography.exceptions import UnsupportedAlgorithm
+
+        error = UnsupportedAlgorithm(f"{curve} is not supported by this backend")
+        key_class: Any = mock.Mock(
+            **{
+                "from_public_bytes.side_effect": error,
+                "from_private_bytes.side_effect": error,
+            }
+        )
+
+        with open(key_path(f"jwk_okp_{key_type}_{curve}.json")) as keyfile:
+            jwk = json.load(keyfile)
+        with mock.patch.multiple(
+            "jwt.algorithms",
+            **{f"{curve}PublicKey": key_class, f"{curve}PrivateKey": key_class},
+        ):
+            with pytest.raises(InvalidKeyError, match="not supported"):
+                OKPAlgorithm.from_jwk(jwk)
+
     hello_world_sig = b"Qxa47mk/azzUgmY2StAOguAd4P7YBLpyCfU3JdbaiWnXM4o4WibXwmIHvNYgN3frtE2fcyd8OYEaOiD/KiwkCg=="
     hello_world_sig_pem = b"9ueQE7PT8uudHIQb2zZZ7tB7k1X3jeTnIfOVvGCINZejrqQbru1EXPeuMlGcQEZrGkLVcfMmr99W/+byxfppAg=="
     hello_world = b"Hello World!"
@@ -1875,6 +1900,63 @@ class TestECCurveValidation:
         with open(key_path("testkey_ec.priv")) as keyfile:
             with pytest.raises(InvalidKeyError, match="not supported"):
                 algo.prepare_key(keyfile.read())
+
+    @pytest.mark.parametrize(
+        "key_file", ["jwk_ec_pub_secp256k1.json", "jwk_ec_key_secp256k1.json"]
+    )
+    @pytest.mark.parametrize("error_class", ["UnsupportedAlgorithm", "InternalError"])
+    def test_ec_from_jwk_unsupported_curve_raises_invalid_key_error(
+        self, key_file: str, error_class: str
+    ) -> None:
+        """A JWK on a curve the backend can't load should raise InvalidKeyError.
+
+        cryptography raises UnsupportedAlgorithm for such a curve. Releases
+        before 42 raise InternalError instead when OpenSSL knows the curve by
+        name but cannot build it, and then report the curve as unsupported.
+        """
+        from cryptography.exceptions import InternalError, UnsupportedAlgorithm
+        from cryptography.hazmat.backends import default_backend
+
+        error = (
+            UnsupportedAlgorithm("Curve is not supported")
+            if error_class == "UnsupportedAlgorithm"
+            else InternalError("Unknown OpenSSL error.", [])
+        )
+        numbers = mock.Mock(
+            **{"public_key.side_effect": error, "private_key.side_effect": error}
+        )
+
+        with open(key_path(key_file)) as keyfile:
+            jwk = json.load(keyfile)
+        with mock.patch.multiple(
+            "jwt.algorithms",
+            EllipticCurvePublicNumbers=mock.Mock(return_value=numbers),
+            EllipticCurvePrivateNumbers=mock.Mock(return_value=numbers),
+        ):
+            with mock.patch.object(
+                default_backend(),
+                "elliptic_curve_supported",
+                side_effect=lambda curve: curve.name != "secp256k1",
+            ):
+                with pytest.raises(InvalidKeyError, match="not supported"):
+                    ECAlgorithm.from_jwk(jwk)
+
+    def test_ec_from_jwk_propagates_internal_error_on_supported_curve(self) -> None:
+        """Only a curve the backend reports as unsupported is an invalid key."""
+        from cryptography.exceptions import InternalError
+
+        numbers = mock.Mock(
+            **{"public_key.side_effect": InternalError("Unknown OpenSSL error.", [])}
+        )
+
+        with open(key_path("jwk_ec_pub_P-256.json")) as keyfile:
+            jwk = json.load(keyfile)
+        with mock.patch(
+            "jwt.algorithms.EllipticCurvePublicNumbers",
+            mock.Mock(return_value=numbers),
+        ):
+            with pytest.raises(InternalError):
+                ECAlgorithm.from_jwk(jwk)
 
     def test_jwt_encode_decode_rejects_wrong_curve(self) -> None:
         """Integration test: jwt.encode/decode should reject wrong curve keys."""

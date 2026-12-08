@@ -1,7 +1,7 @@
 import base64
 import binascii
 import re
-from typing import Optional, Union
+from typing import Any, Optional, Union
 
 try:
     from cryptography.hazmat.primitives.asymmetric.ec import EllipticCurve
@@ -11,6 +11,20 @@ try:
     )
 except ModuleNotFoundError:
     pass
+
+
+def _jwk_label(jwk: dict[str, Any]) -> str:
+    """Name a JWK in an error message by its ``kid``, ``kty`` and ``crv``.
+
+    Only string values are shown, and no other member is: the rest of a JWK
+    can hold private key material.
+    """
+    fields: list[str] = []
+    for name in ("kid", "kty", "crv"):
+        value = jwk.get(name)
+        if isinstance(value, str):
+            fields.append(f"{name}={value!r}")
+    return f" ({', '.join(fields)})" if fields else ""
 
 
 def force_bytes(value: Union[bytes, str]) -> bytes:

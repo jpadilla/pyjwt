@@ -21,6 +21,7 @@ from typing import (
 from .exceptions import InvalidKeyError
 from .types import HashlibHash, JWKDict
 from .utils import (
+    _jwk_label,
     base64url_decode,
     base64url_encode,
     der_to_raw_signature,
@@ -34,7 +35,11 @@ from .utils import (
 
 try:
     from cryptography import x509
-    from cryptography.exceptions import InvalidSignature, UnsupportedAlgorithm
+    from cryptography.exceptions import (
+        InternalError,
+        InvalidSignature,
+        UnsupportedAlgorithm,
+    )
     from cryptography.hazmat.backends import default_backend
     from cryptography.hazmat.primitives import hashes
     from cryptography.hazmat.primitives.asymmetric import padding
@@ -919,26 +924,38 @@ if has_crypto:
                         "Coords should be 32 bytes for curve secp256k1"
                     )
             else:
-                raise InvalidKeyError(f"Invalid curve: {curve}")
+                raise InvalidKeyError(f"Invalid curve{_jwk_label(obj)}")
 
-            public_numbers = EllipticCurvePublicNumbers(
-                x=int.from_bytes(x, byteorder="big"),
-                y=int.from_bytes(y, byteorder="big"),
-                curve=curve_obj,
-            )
-
-            if "d" not in obj:
-                return public_numbers.public_key()
-
-            d = base64url_decode(obj.get("d"))
-            if len(d) != len(x):
-                raise InvalidKeyError(
-                    "D should be {} bytes for curve {}", len(x), curve
+            try:
+                public_numbers = EllipticCurvePublicNumbers(
+                    x=int.from_bytes(x, byteorder="big"),
+                    y=int.from_bytes(y, byteorder="big"),
+                    curve=curve_obj,
                 )
 
-            return EllipticCurvePrivateNumbers(
-                int.from_bytes(d, byteorder="big"), public_numbers
-            ).private_key()
+                if "d" not in obj:
+                    return public_numbers.public_key()
+
+                d = base64url_decode(obj.get("d"))
+                if len(d) != len(x):
+                    raise InvalidKeyError(
+                        "D should be {} bytes for curve {}", len(x), curve
+                    )
+
+                return EllipticCurvePrivateNumbers(
+                    int.from_bytes(d, byteorder="big"), public_numbers
+                ).private_key()
+            except UnsupportedAlgorithm as e:
+                raise InvalidKeyError(f"Unsupported EC key: {e}") from e
+            except InternalError as e:
+                # cryptography < 42 raises InternalError, not
+                # UnsupportedAlgorithm, for a curve that OpenSSL knows by name
+                # but cannot build. Any other InternalError is not about the key.
+                if default_backend().elliptic_curve_supported(curve_obj):
+                    raise
+                raise InvalidKeyError(
+                    f"Unsupported EC key: curve {curve} is not supported"
+                ) from e
 
     class RSAPSSAlgorithm(RSAAlgorithm):
         """
@@ -1138,7 +1155,7 @@ if has_crypto:
 
             curve = obj.get("crv")
             if curve != "Ed25519" and curve != "Ed448":
-                raise InvalidKeyError(f"Invalid curve: {curve}")
+                raise InvalidKeyError(f"Invalid curve{_jwk_label(obj)}")
 
             if "x" not in obj:
                 raise InvalidKeyError('OKP should have "x" parameter')
@@ -1163,5 +1180,7 @@ if has_crypto:
                 ):
                     raise InvalidKeyError("Public key does not match private key")
                 return private_key
+            except UnsupportedAlgorithm as err:
+                raise InvalidKeyError(f"Unsupported OKP key: {err}") from err
             except ValueError as err:
                 raise InvalidKeyError("Invalid key parameter") from err
