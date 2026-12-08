@@ -40,7 +40,7 @@ class Options(TypedDict, total=False):
     verify_exp: bool
     """Default: ``verify_signature``. Check that ``exp`` (expiration) claim value is in the future (if present in payload). """
     verify_iat: bool
-    """Default: ``verify_signature``. Check that ``iat`` (issued at) claim value is an integer (if present in payload). """
+    """Default: ``verify_signature``. Check that ``iat`` (issued at) claim value is an integer (if present in payload), and that it is not later than the current time plus ``leeway``. A token with an ``iat`` in the future raises ``ImmatureSignatureError``."""
     verify_iss: bool
     """Default: ``verify_signature``. Check that ``iss`` (issuer) claim matches ``issuer``. """
     verify_jti: bool
