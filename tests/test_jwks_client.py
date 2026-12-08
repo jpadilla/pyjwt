@@ -27,7 +27,7 @@ from jwt.exceptions import (
 )
 from jwt.jwk_set_cache import JWKSetCache
 
-from .utils import crypto_required
+from .utils import crypto_required, key_path
 
 RESPONSE_DATA_WITH_MATCHING_KID = {
     "keys": [
@@ -809,3 +809,33 @@ class TestPyJWKClient:
                 jwks_client.get_jwk_set()
 
             assert http_error.closed
+
+
+@pytest.mark.parametrize(
+    "unusable",
+    [
+        pytest.param({"kty": "oct", "kid": "unusable"}, id="oct-without-k"),
+        pytest.param(
+            {"kty": "oct", "alg": "none", "k": "c2VjcmV0", "kid": "unusable"},
+            id="alg-none",
+        ),
+    ],
+)
+def test_client_skips_unusable_jwk_set_member(unusable: dict[str, Any]) -> None:
+    with open(key_path("jwk_hmac.json")) as keyfile:
+        usable = json.load(keyfile)
+    token = jwt.encode(
+        {"sub": "user"},
+        PyJWK.from_dict(usable).key,
+        algorithm="HS256",
+        headers={"kid": usable["kid"]},
+    )
+
+    with mocked_success_response({"keys": [unusable, usable]}) as urlopen_mock:
+        jwks_client = PyJWKClient("https://example.test/.well-known/jwks.json")
+        signing_key = jwks_client.get_signing_key_from_jwt(token)
+        assert jwks_client.get_signing_key(usable["kid"]).key_id == usable["kid"]
+
+    assert urlopen_mock.call_count == 1
+    assert signing_key.key_id == usable["kid"]
+    assert jwt.decode(token, signing_key.key, algorithms=["HS256"]) == {"sub": "user"}

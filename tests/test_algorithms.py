@@ -284,6 +284,12 @@ class TestAlgorithms:
         with pytest.raises(InvalidKeyError, match="must not be empty"):
             algo.from_jwk({"kty": "oct", "k": ""})
 
+    def test_hmac_from_jwk_should_reject_missing_key(self) -> None:
+        algo = HMACAlgorithm(HMACAlgorithm.SHA256)
+
+        with pytest.raises(InvalidKeyError, match='"k"'):
+            algo.from_jwk({"kty": "oct"})
+
     @pytest.mark.parametrize("empty_key", ["", b""])
     def test_hmac_prepare_key_rejects_empty_key(
         self, empty_key: Union[str, bytes]

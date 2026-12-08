@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from typing import Any
 
 import pytest
 
@@ -23,6 +24,25 @@ from .utils import crypto_required, key_path, no_crypto_required, rsa_private_jw
 
 if has_crypto:
     from jwt.algorithms import ECAlgorithm, OKPAlgorithm, RSAAlgorithm
+
+# JWKs that no key can be built from, whether or not cryptography is installed.
+UNUSABLE_JWKS = [
+    pytest.param({"kty": "oct", "kid": "unusable"}, id="oct-without-k"),
+    pytest.param(
+        {"kty": "oct", "alg": "HS256", "kid": "unusable"}, id="hs256-without-k"
+    ),
+    pytest.param(
+        {"kty": "oct", "alg": "none", "k": "c2VjcmV0", "kid": "unusable"},
+        id="oct-alg-none",
+    ),
+    pytest.param({"kty": "RSA", "alg": "none", "kid": "unusable"}, id="rsa-alg-none"),
+]
+
+
+def load_usable_hmac_jwk() -> dict[str, Any]:
+    with open(key_path("jwk_hmac.json")) as keyfile:
+        jwk: dict[str, Any] = json.load(keyfile)
+    return jwk
 
 
 class TestPyJWK:
@@ -232,6 +252,17 @@ class TestPyJWK:
         with pytest.raises(InvalidKeyError):
             PyJWK.from_dict(v)
 
+    @pytest.mark.parametrize("jwk_data", UNUSABLE_JWKS)
+    def test_unusable_jwk_raises_invalid_key_error(
+        self, jwk_data: dict[str, Any]
+    ) -> None:
+        with pytest.raises(InvalidKeyError):
+            PyJWK.from_dict(jwk_data)
+
+    def test_none_algorithm_argument_raises_invalid_key_error(self) -> None:
+        with pytest.raises(InvalidKeyError):
+            PyJWK.from_dict(load_usable_hmac_jwk(), algorithm="none")
+
     @no_crypto_required
     def test_missing_crypto_library_good_error_message(self) -> None:
         with pytest.raises(PyJWKError) as exc:
@@ -413,6 +444,22 @@ class TestPyJWKSet:
         # surface as an uncaught TypeError.
         with pytest.raises(PyJWKSetError):
             PyJWKSet.from_dict({"keys": [{"kty": "RSA", "n": 1, "e": "AQAB"}]})
+
+    @pytest.mark.parametrize("unusable", UNUSABLE_JWKS)
+    def test_keyset_skips_unusable_member(self, unusable: dict[str, Any]) -> None:
+        usable = load_usable_hmac_jwk()
+
+        for keys in ([unusable, usable], [usable, unusable]):
+            keyset = PyJWKSet.from_dict({"keys": keys})
+
+            assert [key.key_id for key in keyset.keys] == [usable["kid"]]
+
+    @pytest.mark.parametrize("unusable", UNUSABLE_JWKS)
+    def test_keyset_of_only_unusable_member_raises_set_error(
+        self, unusable: dict[str, Any]
+    ) -> None:
+        with pytest.raises(PyJWKSetError):
+            PyJWKSet.from_dict({"keys": [unusable]})
 
     @crypto_required
     def test_jwk_with_invalid_component_type_raises_invalid_key_error(self) -> None:

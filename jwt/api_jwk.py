@@ -24,7 +24,7 @@ class PyJWK:
         :type jwk_data: dict[str, typing.Any]
         :param algorithm: The key algorithm. If not specified, the key's ``alg`` will be used.
         :type algorithm: str or None
-        :raises InvalidKeyError: If the key type (``kty``) is not found or unsupported, or if the curve (``crv``) is not found or unsupported.
+        :raises InvalidKeyError: If the key type (``kty``) is not found or unsupported, if the curve (``crv``) is not found or unsupported, or if the algorithm is ``none``.
         :raises MissingCryptographyError: If the algorithm requires ``cryptography`` to be installed and it is not available.
         :raises PyJWKError: If unable to find an algorithm for the key.
         """
@@ -64,6 +64,9 @@ class PyJWK:
                     raise InvalidKeyError(f"Unsupported crv: {crv}")
             else:
                 raise InvalidKeyError(f"Unsupported kty: {kty}")
+
+        if algorithm == "none":
+            raise InvalidKeyError('A JWK cannot use the "none" algorithm')
 
         if not has_crypto and algorithm in requires_cryptography:
             raise MissingCryptographyError(
