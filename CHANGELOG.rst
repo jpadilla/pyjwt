@@ -10,6 +10,11 @@ This project adheres to `Semantic Versioning <https://semver.org/>`__.
 Fixed
 ~~~~~
 
+- Report every missing claim from ``options={"require": [...]}`` in one
+  ``MissingRequiredClaimError`` instead of only the first. ``claim`` is still the
+  first missing claim and the message for a single missing claim is unchanged;
+  the new ``claims`` attribute lists all of them
+  (`#1189 <https://github.com/jpadilla/pyjwt/issues/1189>`__).
 - Raise ``InvalidKeyError`` instead of ``UnsupportedAlgorithm`` when an EC
   key uses a curve the cryptography backend doesn't support, and skip the
   P-192 tests on such backends (`#1153 <https://github.com/jpadilla/pyjwt/issues/1153>`__).
