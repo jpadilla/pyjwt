@@ -471,7 +471,11 @@ If you wish to require one or more claims to be present in the claimset, you can
     ... except jwt.MissingRequiredClaimError as e:
     ...     print(e)
     ...
-    Token is missing the "exp" claim
+    Token is missing the "exp", "iss" claims
+
+If more than one required claim is missing, all of them are reported. The
+exception's ``claims`` attribute holds the full list, and ``claim`` is the first
+missing claim.
 
 Retrieve RSA signing keys from a JWKS endpoint
 ----------------------------------------------
