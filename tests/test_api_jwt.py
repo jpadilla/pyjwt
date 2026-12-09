@@ -780,6 +780,59 @@ class TestJWT:
 
         assert exc.value.claim == "exp"
 
+    def test_decode_reports_all_missing_required_claims(self, jwt: PyJWT) -> None:
+        token = jwt.encode({"some": "payload"}, "secret")
+
+        with pytest.raises(MissingRequiredClaimError) as exc:
+            jwt.decode(
+                token,
+                "secret",
+                options={"require": ["sub", "exp", "aud"]},
+                algorithms=["HS256"],
+            )
+
+        assert exc.value.claim == "sub"
+        assert exc.value.claims == ["sub", "exp", "aud"]
+        assert str(exc.value) == 'Token is missing the "sub", "exp", "aud" claims'
+
+    def test_decode_reports_only_the_missing_required_claims(self, jwt: PyJWT) -> None:
+        token = jwt.encode({"sub": "1234", "iat": 1}, "secret")
+
+        with pytest.raises(MissingRequiredClaimError) as exc:
+            jwt.decode(
+                token,
+                "secret",
+                options={"require": ["exp", "sub", "iss", "exp"], "verify_iat": False},
+                algorithms=["HS256"],
+            )
+
+        assert exc.value.claim == "exp"
+        assert exc.value.claims == ["exp", "iss"]
+
+    def test_single_missing_required_claim_message_is_unchanged(
+        self, jwt: PyJWT
+    ) -> None:
+        token = jwt.encode({"sub": "1234"}, "secret")
+
+        with pytest.raises(MissingRequiredClaimError) as exc:
+            jwt.decode(
+                token,
+                "secret",
+                options={"require": ["sub", "exp"]},
+                algorithms=["HS256"],
+            )
+
+        assert exc.value.claim == "exp"
+        assert exc.value.claims == ["exp"]
+        assert str(exc.value) == 'Token is missing the "exp" claim'
+
+    def test_missing_required_claim_error_claims_default(self) -> None:
+        error = MissingRequiredClaimError("exp")
+
+        assert error.claim == "exp"
+        assert error.claims == ["exp"]
+        assert str(error) == 'Token is missing the "exp" claim'
+
     def test_decode_should_raise_error_if_iat_required_but_not_present(
         self, jwt: PyJWT
     ) -> None:
