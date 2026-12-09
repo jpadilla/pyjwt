@@ -412,7 +412,14 @@ class PyJWS:
         except KeyError:
             raise InvalidAlgorithmError("Algorithm not specified") from None
 
-        if not alg or (algorithms is not None and alg not in algorithms):
+        # The header is untrusted: a non-string "alg" (e.g. a JSON list) must
+        # be rejected before the membership test, which raises TypeError for
+        # unhashable values when ``algorithms`` is a set.
+        if (
+            not alg
+            or not isinstance(alg, str)
+            or (algorithms is not None and alg not in algorithms)
+        ):
             raise InvalidAlgorithmError("The specified alg value is not allowed")
 
         if isinstance(key, PyJWK):
