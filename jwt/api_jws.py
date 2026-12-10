@@ -182,7 +182,11 @@ class PyJWS:
             del header["b64"]
 
         json_header = json.dumps(
-            header, separators=(",", ":"), cls=json_encoder, sort_keys=sort_headers
+            header,
+            separators=(",", ":"),
+            cls=json_encoder,
+            sort_keys=sort_headers,
+            allow_nan=False,
         ).encode()
 
         segments.append(base64url_encode(json_header))
