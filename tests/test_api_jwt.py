@@ -279,7 +279,9 @@ class TestJWT:
             )
 
     @pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
-    def test_encode_rejects_non_json_float_claim(self, jwt: PyJWT, value: float) -> None:
+    def test_encode_rejects_non_json_float_claim(
+        self, jwt: PyJWT, value: float
+    ) -> None:
         with pytest.raises(ValueError, match="not JSON compliant"):
             jwt.encode({"sub": "ada", "score": value}, "secret", algorithm="HS256")
 
@@ -288,7 +290,13 @@ class TestJWT:
         # which is not valid JSON even though json.loads accepts it.
         header = base64.urlsafe_b64encode(b'{"alg":"HS256","typ":"JWT"}').rstrip(b"=")
         payload = base64.urlsafe_b64encode(b'{"sub":"ada","score":NaN}').rstrip(b"=")
-        token = header + b"." + payload + b"." + base64.urlsafe_b64encode(b"sig").rstrip(b"=")
+        token = (
+            header
+            + b"."
+            + payload
+            + b"."
+            + base64.urlsafe_b64encode(b"sig").rstrip(b"=")
+        )
         with pytest.raises(DecodeError, match="Invalid payload string"):
             jwt.decode(token, options={"verify_signature": False})
 
