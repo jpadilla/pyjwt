@@ -1461,6 +1461,25 @@ class TestOKPAlgorithms:
         # Check that the exception message is correct
         assert "Could not parse the provided public key." in str(excinfo.value)
 
+    @crypto_required
+    def test_rsa_prepare_key_unsupported_algorithm_raises_invalid_key_error(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A private key whose algorithm the backend can't load should raise
+        InvalidKeyError, like EC does after #1234."""
+        import jwt.algorithms
+        from cryptography.exceptions import UnsupportedAlgorithm
+
+        def unsupported(*args: object, **kwargs: object) -> None:
+            raise UnsupportedAlgorithm("Curve is not supported")
+
+        monkeypatch.setattr(jwt.algorithms, "load_pem_private_key", unsupported)
+        algo = RSAAlgorithm(RSAAlgorithm.SHA256)
+
+        with open(key_path("testkey_rsa.priv")) as keyfile:
+            with pytest.raises(InvalidKeyError, match="Unsupported RSA key"):
+                algo.prepare_key(keyfile.read())
+
 
 @crypto_required
 class TestECCurveValidation:
