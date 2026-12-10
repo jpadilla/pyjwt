@@ -278,6 +278,20 @@ class TestJWT:
                 lambda t=t: jwt.encode(t, "secret", algorithm="HS256"),
             )
 
+    @pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
+    def test_encode_rejects_non_json_float_claim(self, jwt: PyJWT, value: float) -> None:
+        with pytest.raises(ValueError, match="not JSON compliant"):
+            jwt.encode({"sub": "ada", "score": value}, "secret", algorithm="HS256")
+
+    def test_decode_rejects_non_json_constant_in_payload(self, jwt: PyJWT) -> None:
+        # Hand-built token whose payload is {"sub":"ada","score":NaN},
+        # which is not valid JSON even though json.loads accepts it.
+        header = base64.urlsafe_b64encode(b'{"alg":"HS256","typ":"JWT"}').rstrip(b"=")
+        payload = base64.urlsafe_b64encode(b'{"sub":"ada","score":NaN}').rstrip(b"=")
+        token = header + b"." + payload + b"." + base64.urlsafe_b64encode(b"sig").rstrip(b"=")
+        with pytest.raises(DecodeError, match="Invalid payload string"):
+            jwt.decode(token, options={"verify_signature": False})
+
     def test_encode_with_non_str_iss(self, jwt: PyJWT) -> None:
         """Regression test for Issue #1039."""
         with pytest.raises(TypeError):
@@ -369,7 +383,7 @@ class TestJWT:
             jwt.decode(example_jwt, "secret", algorithms=["HS256"])
 
     @pytest.mark.parametrize("claim", ["exp", "nbf", "iat"])
-    @pytest.mark.parametrize("value", [[1], {"a": 1}, None, float("inf")])
+    @pytest.mark.parametrize("value", [[1], {"a": 1}, None])
     def test_decode_raises_clean_error_if_claim_is_non_numeric_type(
         self, jwt: PyJWT, claim: str, value: object
     ) -> None:
