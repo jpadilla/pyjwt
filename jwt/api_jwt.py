@@ -201,7 +201,8 @@ class PyJWT:
         :param key: the key suitable for the allowed algorithm
         :type key: str or bytes or PyJWK or :py:class:`jwt.algorithms.AllowedPublicKeys`
 
-        :param algorithms: allowed algorithms, e.g. ``["ES256"]``
+        :param algorithms: allowed algorithms, e.g. ``["ES256"]``. Must be a
+            sequence such as a list; a bare string raises :class:`TypeError`.
 
             .. warning::
 
@@ -328,7 +329,8 @@ class PyJWT:
         :param key: the key suitable for the allowed algorithm
         :type key: str or bytes or PyJWK or :py:class:`jwt.algorithms.AllowedPublicKeys`
 
-        :param algorithms: allowed algorithms, e.g. ``["ES256"]``
+        :param algorithms: allowed algorithms, e.g. ``["ES256"]``. Must be a
+            sequence such as a list; a bare string raises :class:`TypeError`.
             If ``key`` is a :class:`PyJWK` object, allowed algorithms will default to the key algorithm.
 
             .. warning::

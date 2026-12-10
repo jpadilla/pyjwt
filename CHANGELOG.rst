@@ -20,6 +20,11 @@ Changed
 - Add public ``jwt.decode`` regression coverage for AWS ALB-style padded
   ES256 tokens, including rejection of tampered payloads and signatures,
   in `#1211 <https://github.com/jpadilla/pyjwt/pull/1211>`__.
+- ``decode()`` now raises ``TypeError`` when the ``algorithms`` argument is a
+  bare string instead of a sequence of strings. Membership in a string is a
+  substring test, so ``algorithms="ES256K"`` also accepted ``ES256`` tokens,
+  silently weakening the algorithm allow-list
+  (`#1117 <https://github.com/jpadilla/pyjwt/issues/1117>`__).
 
 `v2.15.1 <https://github.com/jpadilla/pyjwt/compare/2.15.0...2.15.1>`__
 -----------------------------------------------------------------------
