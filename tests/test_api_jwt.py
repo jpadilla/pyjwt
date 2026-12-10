@@ -291,7 +291,9 @@ class TestJWT:
             with pytest.raises(ValueError):
                 jwt.encode({"claim": value}, "secret", algorithm="HS256")
             with pytest.raises(ValueError):
-                jwt.encode({"claim": 1}, "secret", algorithm="HS256", headers={"h": value})
+                jwt.encode(
+                    {"claim": 1}, "secret", algorithm="HS256", headers={"h": value}
+                )
 
     def test_encode_with_non_str_iss(self, jwt: PyJWT) -> None:
         """Regression test for Issue #1039."""
