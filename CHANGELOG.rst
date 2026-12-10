@@ -10,6 +10,10 @@ This project adheres to `Semantic Versioning <https://semver.org/>`__.
 Fixed
 ~~~~~
 
+- Raise ``InvalidAlgorithmError`` instead of a raw ``TypeError`` when a
+  token's ``alg`` header is not a string (e.g. a JSON list) and
+  ``algorithms`` is passed as a ``set`` or ``frozenset``
+  (`#1290 <https://github.com/jpadilla/pyjwt/pull/1290>`__).
 - Raise ``InvalidKeyError`` instead of ``UnsupportedAlgorithm`` when an EC
   key uses a curve the cryptography backend doesn't support, and skip the
   P-192 tests on such backends (`#1153 <https://github.com/jpadilla/pyjwt/issues/1153>`__).

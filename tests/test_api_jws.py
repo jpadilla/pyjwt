@@ -1,5 +1,6 @@
 import json
 from decimal import Decimal
+from typing import Any
 
 import pytest
 
@@ -117,6 +118,18 @@ class TestJWS:
 
         with pytest.raises(InvalidAlgorithmError):
             jws.decode(jws_token, secret, algorithms=["HS384"])
+
+    @pytest.mark.parametrize("alg", [["HS256"], {"HS256": True}, 256, True])
+    @pytest.mark.parametrize("algorithms", [["HS256"], {"HS256"}, frozenset({"HS256"})])
+    def test_decode_rejects_non_string_alg_header(
+        self, jws: PyJWS, payload: bytes, alg: object, algorithms: Any
+    ) -> None:
+        secret = "secret"
+        header = base64url_encode(json.dumps({"alg": alg, "typ": "JWT"}).encode())
+        token = b".".join([header, base64url_encode(payload), b"c2ln"])
+
+        with pytest.raises(InvalidAlgorithmError):
+            jws.decode(token, secret, algorithms=algorithms)
 
     def test_decode_works_with_unicode_token(self, jws: PyJWS) -> None:
         secret = "secret"
