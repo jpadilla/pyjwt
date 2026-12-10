@@ -122,8 +122,9 @@ class TestJWS:
         secret = "secret"
         jws_token = jws.encode(payload, secret, algorithm="HS256")
 
-        # A bare string used to be silently accepted and matched one character
-        # at a time, which weakens the algorithm allow-list. It must now raise.
+        # A bare string used to be silently accepted, and membership in a string
+        # is a substring test ("ES256" in "ES256K"), which weakens the algorithm
+        # allow-list. It must now raise.
         with pytest.raises(TypeError):
             jws.decode(jws_token, secret, algorithms="HS256")
 

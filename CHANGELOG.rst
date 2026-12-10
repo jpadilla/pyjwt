@@ -20,6 +20,11 @@ Changed
 - Add public ``jwt.decode`` regression coverage for AWS ALB-style padded
   ES256 tokens, including rejection of tampered payloads and signatures,
   in `#1211 <https://github.com/jpadilla/pyjwt/pull/1211>`__.
+- ``decode()`` now raises ``TypeError`` when the ``algorithms`` argument is a
+  bare string instead of a sequence of strings. Membership in a string is a
+  substring test, so ``algorithms="ES256K"`` also accepted ``ES256`` tokens,
+  silently weakening the algorithm allow-list
+  (`#1117 <https://github.com/jpadilla/pyjwt/issues/1117>`__).
 
 `v2.15.1 <https://github.com/jpadilla/pyjwt/compare/2.15.0...2.15.1>`__
 -----------------------------------------------------------------------
@@ -132,14 +137,6 @@ Fixed
   `GHSA-pxh4-856f-4h89 <https://github.com/jpadilla/pyjwt/security/advisories/GHSA-pxh4-856f-4h89>`__.
 - Reject empty HMAC keys when represented as JWKs.
   See `GHSA-pxh4-856f-4h89 <https://github.com/jpadilla/pyjwt/security/advisories/GHSA-pxh4-856f-4h89>`__.
-
-Changed
-~~~~~~~
-
-- ``decode()`` now raises ``TypeError`` when the ``algorithms`` argument is a
-  bare string instead of a sequence of strings. A string was matched one
-  character at a time, so a token's algorithm only had to be a substring of it,
-  silently weakening the algorithm allow-list.
 
 `v2.13.0 <https://github.com/jpadilla/pyjwt/compare/2.12.1...2.13.0>`__
 -----------------------------------------------------------------------

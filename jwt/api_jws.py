@@ -239,8 +239,8 @@ class PyJWS:
         if isinstance(algorithms, str):
             raise TypeError(
                 'The "algorithms" argument must be a sequence of strings '
-                '(e.g. ["HS256"]), not a bare string. A string is matched one '
-                "character at a time, so a token's algorithm only has to be a "
+                '(e.g. ["HS256"]), not a bare string. Membership in a string is a '
+                "substring test, so a token's algorithm would only have to be a "
                 "substring of it, which silently weakens the algorithm allow-list."
             )
         merged_options: SigOptions
