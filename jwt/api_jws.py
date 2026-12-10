@@ -33,6 +33,10 @@ _BASE64URL_ALPHABET = (
 )
 
 
+def _reject_non_json_constant(value: str) -> Any:
+    raise ValueError(f"Invalid JSON constant: {value}")
+
+
 class PyJWS:
     header_typ = "JWT"
 
@@ -182,7 +186,11 @@ class PyJWS:
             del header["b64"]
 
         json_header = json.dumps(
-            header, separators=(",", ":"), cls=json_encoder, sort_keys=sort_headers
+            header,
+            separators=(",", ":"),
+            cls=json_encoder,
+            sort_keys=sort_headers,
+            allow_nan=False,
         ).encode()
 
         segments.append(base64url_encode(json_header))
@@ -369,7 +377,9 @@ class PyJWS:
         header_data = self._decode_base64url_segment(header_segment, "header")
 
         try:
-            header: dict[str, Any] = json.loads(header_data)
+            header: dict[str, Any] = json.loads(
+                header_data, parse_constant=_reject_non_json_constant
+            )
         except (ValueError, RecursionError) as e:
             raise DecodeError(f"Invalid header string: {e}") from e
 
