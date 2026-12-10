@@ -10,11 +10,14 @@ from jwt.exceptions import (
     PyJWKError,
     PyJWKSetError,
 )
+from jwt.utils import base64url_encode
 
 from .utils import crypto_required, key_path, no_crypto_required
 
 if has_crypto:
     from jwt.algorithms import ECAlgorithm, HMACAlgorithm, OKPAlgorithm, RSAAlgorithm
+
+HMAC_K = base64url_encode(b"secret" * 8).decode()
 
 
 class TestPyJWK:
@@ -211,6 +214,14 @@ class TestPyJWK:
         with pytest.raises(InvalidKeyError):
             PyJWK.from_dict(v)
 
+    def test_jwk_rejects_none_algorithm(self) -> None:
+        with pytest.raises(InvalidKeyError, match='"none" is not a valid algorithm'):
+            PyJWK({"kty": "oct", "alg": "none", "k": HMAC_K})
+
+    def test_jwk_rejects_non_string_alg(self) -> None:
+        with pytest.raises(InvalidKeyError, match="alg is not a string"):
+            PyJWK({"kty": "oct", "alg": ["HS256"], "k": HMAC_K})
+
     @no_crypto_required
     def test_missing_crypto_library_good_error_message(self) -> None:
         with pytest.raises(PyJWKError) as exc:
@@ -389,3 +400,22 @@ class TestPyJWKSet:
     def test_missing_crypto_library_raises_when_required(self) -> None:
         with pytest.raises(MissingCryptographyError):
             PyJWKSet(keys=[{"kty": "RSA"}])
+
+    def test_keyset_skips_members_with_unusable_alg(self) -> None:
+        # A member that PyJWK cannot bind to an algorithm is an unusable key,
+        # not a reason to fail the whole set with an uncaught
+        # NotImplementedError, TypeError or KeyError.
+        keys = [
+            {"kty": "oct", "alg": "none", "k": HMAC_K, "kid": "none-alg"},
+            {"kty": "oct", "alg": ["HS256"], "k": HMAC_K, "kid": "list-alg"},
+            {"kty": "oct", "kid": "no-k"},
+            {"kty": "oct", "alg": "HS256", "k": HMAC_K, "kid": "usable"},
+        ]
+
+        keyset = PyJWKSet.from_dict({"keys": keys})
+
+        assert [key.key_id for key in keyset.keys] == ["usable"]
+
+    def test_keyset_of_only_unusable_alg_members_raises_set_error(self) -> None:
+        with pytest.raises(PyJWKSetError):
+            PyJWKSet.from_dict({"keys": [{"kty": "oct", "alg": "none", "k": HMAC_K}]})
