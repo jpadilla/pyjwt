@@ -10,6 +10,11 @@ This project adheres to `Semantic Versioning <https://semver.org/>`__.
 Fixed
 ~~~~~
 
+- ``jwt.encode()`` now rejects non-finite floats (``NaN``, ``Infinity`` and
+  ``-Infinity``) in the payload and in the headers instead of writing them into
+  the token: they are not valid JSON (RFC 8259 section 6) and other JWT
+  implementations refuse to decode such tokens
+  (`#1275 <https://github.com/jpadilla/pyjwt/issues/1275>`__).
 - Raise ``InvalidKeyError`` instead of ``UnsupportedAlgorithm`` when an EC
   key uses a curve the cryptography backend doesn't support, and skip the
   P-192 tests on such backends (`#1153 <https://github.com/jpadilla/pyjwt/issues/1153>`__).

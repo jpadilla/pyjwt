@@ -1,5 +1,6 @@
 import base64
 import json
+import math
 import time
 from calendar import timegm
 from collections.abc import Iterator, MutableMapping
@@ -13,6 +14,7 @@ import jwt as pyjwt
 from jwt.algorithms import get_default_algorithms
 from jwt.types import Options
 from jwt.api_jwk import PyJWK
+from jwt.api_jws import PyJWS
 from jwt.api_jwt import PyJWT
 from jwt.exceptions import (
     DecodeError,
@@ -278,6 +280,19 @@ class TestJWT:
                 lambda t=t: jwt.encode(t, "secret", algorithm="HS256"),
             )
 
+    def test_encode_rejects_non_finite_floats(self, jwt: PyJWT) -> None:
+        """Regression test for Issue #1275.
+
+        NaN and Infinity are not part of the JSON grammar (RFC 8259 section 6),
+        and RFC 7519 section 7.2 requires the payload to be valid JSON, so a
+        token containing them is rejected by other JWT implementations.
+        """
+        for value in (float("nan"), float("inf"), float("-inf")):
+            with pytest.raises(ValueError):
+                jwt.encode({"claim": value}, "secret", algorithm="HS256")
+            with pytest.raises(ValueError):
+                jwt.encode({"claim": 1}, "secret", algorithm="HS256", headers={"h": value})
+
     def test_encode_with_non_str_iss(self, jwt: PyJWT) -> None:
         """Regression test for Issue #1039."""
         with pytest.raises(TypeError):
@@ -376,7 +391,14 @@ class TestJWT:
         # A structured/None exp/nbf/iat must raise a PyJWTError subclass, not
         # leak the runtime errors int() raises for unconvertible JSON values.
         secret = "secret"
-        jwt_message = jwt.encode({claim: value}, secret)
+        if isinstance(value, float) and not math.isfinite(value):
+            # encode() rejects non-finite floats (Issue #1275), so build the
+            # token the way a foreign implementation could: sign the payload
+            # directly and bypass the JSON validation in encode().
+            json_payload = json.dumps({claim: value}, allow_nan=True).encode()
+            jwt_message = PyJWS().encode(json_payload, secret, algorithm="HS256")
+        else:
+            jwt_message = jwt.encode({claim: value}, secret)
 
         expected = InvalidIssuedAtError if claim == "iat" else DecodeError
         with pytest.raises(expected) as exc:
