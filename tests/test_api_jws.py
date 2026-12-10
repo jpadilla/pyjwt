@@ -1,15 +1,19 @@
 import json
+import pickle
 import warnings
 from collections import deque
 from collections.abc import Callable, Iterator
 from decimal import Decimal
 from typing import Any, Optional, cast
+from unittest import mock
 
 import pytest
 
-from jwt.algorithms import NoneAlgorithm, has_crypto
+from jwt import api_jws
+from jwt.algorithms import HMACAlgorithm, NoneAlgorithm, has_crypto
 from jwt.api_jwk import PyJWK
 from jwt.api_jws import PyJWS
+from jwt.api_jwt import PyJWT
 from jwt.exceptions import (
     DecodeError,
     InvalidAlgorithmError,
@@ -18,7 +22,11 @@ from jwt.exceptions import (
     InvalidTokenError,
 )
 from jwt.utils import base64url_decode, base64url_encode
-from jwt.warnings import InsecureAlgorithmsWarning, RemovedInPyjwt3Warning
+from jwt.warnings import (
+    InsecureAlgorithmsWarning,
+    InsecureKeyLengthWarning,
+    RemovedInPyjwt3Warning,
+)
 
 from .utils import crypto_required, key_path, no_crypto_required
 
@@ -1832,3 +1840,502 @@ class _IterableOnly:
 
     def __iter__(self) -> Iterator[str]:
         return iter(self.names)
+
+
+# Every algorithm name the tests below put in a token header.
+ALGORITHM_NAMES = [
+    "none",
+    "HS256",
+    "HS384",
+    "HS512",
+    "RS256",
+    "RS384",
+    "RS512",
+    "PS256",
+    "PS384",
+    "PS512",
+    "ES256",
+    "ES256K",
+    "ES384",
+    "ES512",
+    "ES521",
+    "EdDSA",
+]
+
+# For each key type: the public and private JWK files (their "alg" is removed)
+# and the algorithms a token may use with the public key when they are listed
+# in ``algorithms``.
+JWKS_WITHOUT_ALG = {
+    "rsa": (
+        "jwk_rsa_pub.json",
+        "jwk_rsa_key.json",
+        ["RS256", "RS384", "RS512", "PS256", "PS384", "PS512"],
+    ),
+    "oct": ("jwk_hmac.json", "jwk_hmac.json", ["HS256", "HS384", "HS512"]),
+    "ec": ("jwk_ec_pub_P-256.json", "jwk_ec_key_P-256.json", ["ES256"]),
+    "okp": ("jwk_okp_pub_Ed25519.json", "jwk_okp_key_Ed25519.json", ["EdDSA"]),
+}
+
+PAYLOAD = b"hello world"
+
+
+def load_jwk_without_alg(key_file: str) -> dict[str, Any]:
+    with open(key_path(key_file)) as keyfile:
+        jwk_data: dict[str, Any] = json.load(keyfile)
+    jwk_data.pop("alg", None)
+    return jwk_data
+
+
+def verifying_jwk(kind: str, algorithm: Optional[str] = None) -> PyJWK:
+    return PyJWK(load_jwk_without_alg(JWKS_WITHOUT_ALG[kind][0]), algorithm)
+
+
+def sign_for_jwk(kind: str, alg: str, payload: bytes = PAYLOAD, **kwargs: Any) -> str:
+    signing_key = PyJWK(load_jwk_without_alg(JWKS_WITHOUT_ALG[kind][1]))
+    return PyJWS().encode(payload, signing_key.key, algorithm=alg, **kwargs)
+
+
+def token_with_alg(alg: str) -> str:
+    header = base64url_encode(json.dumps({"alg": alg}).encode())
+    return b".".join(
+        [header, base64url_encode(PAYLOAD), base64url_encode(b"signature")]
+    ).decode()
+
+
+def kind_param(kind: str, alg: str) -> Any:
+    marks = [] if kind == "oct" else [crypto_required]
+    return pytest.param(kind, alg, id=f"{kind}-{alg}", marks=marks)
+
+
+LISTED_ALGORITHMS = [
+    kind_param(kind, alg)
+    for kind, (_, _, algs) in JWKS_WITHOUT_ALG.items()
+    for alg in algs
+]
+# Algorithms a key without "alg" never accepts: those of other key types, of
+# other curves, and "none".
+REJECTED_ALGORITHMS = [
+    kind_param(kind, alg)
+    for kind, (_, _, algs) in JWKS_WITHOUT_ALG.items()
+    for alg in ALGORITHM_NAMES
+    if alg not in algs
+]
+# A key type that accepts more than its derived algorithm, and one of the others.
+OTHER_ACCEPTED_ALGORITHM = [kind_param("rsa", "PS256"), kind_param("oct", "HS384")]
+
+
+class JWKWithoutSuperInit(PyJWK):
+    def __init__(self, key: PyJWK) -> None:
+        self.algorithm_name = key.algorithm_name
+        self.Algorithm = key.Algorithm
+        self.key = key.key
+
+
+class JWKWithNoneForMissingAttributes(JWKWithoutSuperInit):
+    def __getattr__(self, name: str) -> Any:
+        return None
+
+
+def oct_jwk_without_accepted_algorithms(source: str) -> PyJWK:
+    """An oct key without a declared algorithm whose state was not set by
+    PyJWK.__init__: it has no ``_accepted_algorithms``, or one that is not a
+    frozenset."""
+    key = verifying_jwk("oct")
+    if source == "unpickled":
+        # The state of a PyJWK pickled by a release before this attribute.
+        del key._accepted_algorithms
+        restored: PyJWK = pickle.loads(pickle.dumps(key))
+        assert "_accepted_algorithms" not in vars(restored)
+        return restored
+    if source == "subclass":
+        return JWKWithoutSuperInit(key)
+    if source == "none-for-missing":
+        return JWKWithNoneForMissingAttributes(key)
+    if source == "list":
+        key._accepted_algorithms = ["HS256", "HS384"]  # type: ignore[assignment]
+        return key
+    # A Mock specced on an instance has the attribute, as a Mock.
+    spec = key if source == "mock-of-instance" else PyJWK
+    return mock.Mock(
+        spec=spec,
+        algorithm_name=key.algorithm_name,
+        Algorithm=key.Algorithm,
+        key=key.key,
+    )
+
+
+class RegistryDroppingAfterLookup(dict[str, Any]):
+    """An algorithm registry whose entry for ``name`` is removed right after
+    it is looked up, as by unregister_algorithm() in another thread."""
+
+    def __init__(self, registry: dict[str, Any], name: str) -> None:
+        super().__init__(registry)
+        self.name = name
+
+    def _drop(self, key: object) -> None:
+        if key == self.name:
+            super().pop(self.name, None)
+
+    def get(self, key: str, default: Any = None) -> Any:
+        value = super().get(key, default)
+        self._drop(key)
+        return value
+
+    def __contains__(self, key: object) -> bool:
+        found = super().__contains__(key)
+        self._drop(key)
+        return found
+
+    def __getitem__(self, key: str) -> Any:
+        value = super().__getitem__(key)
+        self._drop(key)
+        return value
+
+
+class KeyTypeObject:
+    """A ``kty`` value from Python code rather than JSON: an object without a
+    hash that compares equal to a key type name."""
+
+    __hash__ = None  # type: ignore[assignment]
+
+    def __init__(self, name: str) -> None:
+        self.name = name
+
+    def __eq__(self, other: object) -> bool:
+        return other == self.name
+
+
+class TestJWSWithJWKWithoutAlg:
+    @pytest.mark.parametrize(("kind", "alg"), LISTED_ALGORITHMS)
+    def test_decode_accepts_listed_algorithm_for_key_type(
+        self, jws: PyJWS, kind: str, alg: str
+    ) -> None:
+        token = sign_for_jwk(kind, alg)
+
+        decoded = jws.decode_complete(token, verifying_jwk(kind), algorithms=[alg])
+
+        assert decoded["header"]["alg"] == alg
+        assert decoded["payload"] == PAYLOAD
+        assert jws.decode(token, verifying_jwk(kind), ALGORITHM_NAMES) == PAYLOAD
+
+    @pytest.mark.parametrize(("kind", "alg"), LISTED_ALGORITHMS)
+    def test_decode_verifies_signature_with_token_algorithm(
+        self, jws: PyJWS, kind: str, alg: str
+    ) -> None:
+        header, payload, _ = sign_for_jwk(kind, alg).split(".")
+        signature = sign_for_jwk(kind, alg, payload=b"other").split(".")[2]
+
+        with pytest.raises(InvalidSignatureError):
+            jws.decode(
+                f"{header}.{payload}.{signature}",
+                verifying_jwk(kind),
+                algorithms=[alg],
+            )
+
+    @pytest.mark.parametrize(("kind", "alg"), REJECTED_ALGORITHMS)
+    def test_decode_rejects_listed_algorithm_that_does_not_fit_key(
+        self, jws: PyJWS, kind: str, alg: str
+    ) -> None:
+        with pytest.raises(
+            InvalidAlgorithmError, match="does not match the key's algorithm"
+        ):
+            jws.decode(token_with_alg(alg), verifying_jwk(kind), ALGORITHM_NAMES)
+
+    @pytest.mark.parametrize(("kind", "alg"), OTHER_ACCEPTED_ALGORITHM)
+    @pytest.mark.parametrize("declared_in", ["jwk", "argument"])
+    def test_declared_algorithm_rejects_other_listed_algorithm(
+        self, jws: PyJWS, kind: str, alg: str, declared_in: str
+    ) -> None:
+        default = verifying_jwk(kind).algorithm_name
+        if declared_in == "jwk":
+            jwk_data = load_jwk_without_alg(JWKS_WITHOUT_ALG[kind][0])
+            key = PyJWK(dict(jwk_data, alg=default))
+        else:
+            key = verifying_jwk(kind, algorithm=default)
+
+        with pytest.raises(
+            InvalidAlgorithmError, match="does not match the key's algorithm"
+        ):
+            jws.decode(sign_for_jwk(kind, alg), key, algorithms=[default, alg])
+        assert jws.decode(sign_for_jwk(kind, default), key, [default, alg]) == PAYLOAD
+
+    def test_empty_alg_accepts_listed_algorithm_like_missing_alg(
+        self, jws: PyJWS
+    ) -> None:
+        key = PyJWK(dict(load_jwk_without_alg("jwk_hmac.json"), alg=""))
+
+        assert jws.decode(sign_for_jwk("oct", "HS384"), key, ["HS384"]) == PAYLOAD
+
+    @pytest.mark.parametrize(("kind", "alg"), OTHER_ACCEPTED_ALGORITHM)
+    def test_decode_without_algorithms_accepts_only_derived_algorithm(
+        self, jws: PyJWS, kind: str, alg: str
+    ) -> None:
+        key = verifying_jwk(kind)
+
+        assert jws.decode(sign_for_jwk(kind, key.algorithm_name), key) == PAYLOAD
+        with pytest.raises(InvalidAlgorithmError, match="not allowed"):
+            jws.decode(sign_for_jwk(kind, alg), key)
+        with pytest.raises(InvalidAlgorithmError, match="not allowed"):
+            jws.decode_complete(sign_for_jwk(kind, alg), key, algorithms=None)
+
+    @pytest.mark.parametrize(("kind", "alg"), OTHER_ACCEPTED_ALGORITHM)
+    def test_decode_with_empty_algorithms_rejects_every_algorithm(
+        self, jws: PyJWS, kind: str, alg: str
+    ) -> None:
+        key = verifying_jwk(kind)
+
+        for token_alg in (key.algorithm_name, alg):
+            with pytest.raises(InvalidAlgorithmError, match="not allowed"):
+                jws.decode(sign_for_jwk(kind, token_alg), key, algorithms=[])
+
+    @pytest.mark.parametrize(("kind", "alg"), OTHER_ACCEPTED_ALGORITHM)
+    @pytest.mark.parametrize("collection", [list, tuple, set, frozenset])
+    def test_decode_accepts_algorithms_collection(
+        self, jws: PyJWS, kind: str, alg: str, collection: Any
+    ) -> None:
+        key = verifying_jwk(kind)
+        algorithms = collection([key.algorithm_name, alg])
+
+        assert jws.decode(sign_for_jwk(kind, alg), key, algorithms) == PAYLOAD
+
+    @pytest.mark.parametrize(("kind", "alg"), OTHER_ACCEPTED_ALGORITHM)
+    def test_decode_with_algorithms_string_accepts_only_that_name(
+        self, jws: PyJWS, kind: str, alg: str
+    ) -> None:
+        key = verifying_jwk(kind)
+        token = sign_for_jwk(kind, alg)
+
+        assert jws.decode(token, key, algorithms=alg) == PAYLOAD
+        with pytest.raises(InvalidAlgorithmError, match="not allowed"):
+            jws.decode(token, key, algorithms=key.algorithm_name)
+
+    @pytest.mark.parametrize("alg", ["HS256", "HS384"])
+    def test_oct_key_rejects_hmac_algorithm_when_only_rsa_is_listed(
+        self, jws: PyJWS, alg: str
+    ) -> None:
+        with pytest.raises(InvalidAlgorithmError, match="not allowed"):
+            jws.decode(
+                sign_for_jwk("oct", alg),
+                verifying_jwk("oct"),
+                algorithms=["RS256", "RS384", "RS512"],
+            )
+
+    @pytest.mark.parametrize(("kind", "alg"), OTHER_ACCEPTED_ALGORITHM)
+    def test_decode_rejects_algorithm_not_registered_on_instance(
+        self, kind: str, alg: str
+    ) -> None:
+        key = verifying_jwk(kind)
+        default = key.algorithm_name
+        restricted = PyJWS(algorithms=[default])
+        unregistered = PyJWS()
+        unregistered.unregister_algorithm(alg)
+
+        for jws in (restricted, unregistered):
+            with pytest.raises(InvalidAlgorithmError, match="not supported"):
+                jws.decode(sign_for_jwk(kind, alg), key, algorithms=[default, alg])
+            assert jws.decode(sign_for_jwk(kind, default), key, [default]) == PAYLOAD
+
+    @pytest.mark.parametrize(("kind", "alg"), OTHER_ACCEPTED_ALGORITHM)
+    def test_decode_rejects_algorithm_registered_for_other_key_type(
+        self, kind: str, alg: str
+    ) -> None:
+        jws = PyJWS()
+        jws.unregister_algorithm(alg)
+        jws.register_algorithm(alg, NoneAlgorithm())
+
+        with pytest.raises(InvalidAlgorithmError, match="not supported"):
+            jws.decode(sign_for_jwk(kind, alg), verifying_jwk(kind), [alg])
+
+    def test_decode_verifies_with_algorithm_registered_on_instance(self) -> None:
+        class RejectingHMAC(HMACAlgorithm):
+            def verify(self, msg: bytes, key: bytes, sig: bytes) -> bool:
+                return False
+
+        jws = PyJWS()
+        jws.unregister_algorithm("HS384")
+        jws.register_algorithm("HS384", RejectingHMAC(HMACAlgorithm.SHA384))
+
+        with pytest.raises(InvalidSignatureError):
+            jws.decode(sign_for_jwk("oct", "HS384"), verifying_jwk("oct"), ["HS384"])
+
+    def test_decode_checks_key_length_for_token_algorithm(self) -> None:
+        token = sign_for_jwk("oct", "HS512")
+        key = verifying_jwk("oct")
+        strict = PyJWS(options={"enforce_minimum_key_length": True})
+
+        assert strict.decode(sign_for_jwk("oct", "HS256"), key, ["HS256"]) == PAYLOAD
+        with pytest.warns(InsecureKeyLengthWarning, match="64 bytes"):
+            PyJWS().decode(token, key, algorithms=["HS512"])
+        with pytest.raises(InvalidKeyError, match="64 bytes"):
+            strict.decode(token, key, algorithms=["HS512"])
+
+    @pytest.mark.parametrize(("kind", "alg"), OTHER_ACCEPTED_ALGORITHM)
+    def test_decode_detached_payload_with_listed_algorithm(
+        self, jws: PyJWS, kind: str, alg: str
+    ) -> None:
+        token = sign_for_jwk(kind, alg, is_payload_detached=True)
+
+        decoded = jws.decode_complete(
+            token, verifying_jwk(kind), algorithms=[alg], detached_payload=PAYLOAD
+        )
+
+        assert decoded["payload"] == PAYLOAD
+        with pytest.raises(InvalidAlgorithmError):
+            jws.decode(token, verifying_jwk(kind), detached_payload=PAYLOAD)
+
+    @pytest.mark.parametrize(("kind", "alg"), OTHER_ACCEPTED_ALGORITHM)
+    def test_module_decode_functions_accept_listed_algorithm(
+        self, kind: str, alg: str
+    ) -> None:
+        token = sign_for_jwk(kind, alg)
+
+        assert api_jws.decode(token, verifying_jwk(kind), [alg]) == PAYLOAD
+        decoded = api_jws.decode_complete(token, verifying_jwk(kind), [alg])
+        assert decoded["header"]["alg"] == alg
+
+    @pytest.mark.parametrize(("kind", "alg"), OTHER_ACCEPTED_ALGORITHM)
+    def test_encode_uses_derived_algorithm(
+        self, jws: PyJWS, kind: str, alg: str
+    ) -> None:
+        signing_key = PyJWK(load_jwk_without_alg(JWKS_WITHOUT_ALG[kind][1]))
+
+        token = jws.encode(PAYLOAD, signing_key)
+
+        assert signing_key.algorithm_name != alg
+        assert jws.get_unverified_header(token)["alg"] == signing_key.algorithm_name
+        assert jws.decode(token, verifying_jwk(kind)) == PAYLOAD
+
+    @pytest.mark.parametrize(
+        "source",
+        [
+            "unpickled",
+            "subclass",
+            "mock",
+            "mock-of-instance",
+            "none-for-missing",
+            "list",
+        ],
+    )
+    def test_key_without_accepted_algorithms_accepts_only_its_algorithm(
+        self, jws: PyJWS, source: str
+    ) -> None:
+        key = oct_jwk_without_accepted_algorithms(source)
+        token = sign_for_jwk("oct", "HS256")
+
+        assert jws.decode(token, key) == PAYLOAD
+        assert jws.decode(token, key, algorithms=["HS256", "HS384"]) == PAYLOAD
+        for algorithms in (["HS256", "HS384"], ["HS384"]):
+            with pytest.raises(
+                InvalidAlgorithmError, match="does not match the key's algorithm"
+            ):
+                jws.decode(sign_for_jwk("oct", "HS384"), key, algorithms)
+        hs384_only = PyJWS(algorithms=["HS384"])
+        for token_alg in ("HS256", "HS384"):
+            with pytest.raises(InvalidAlgorithmError, match="Algorithm not supported"):
+                hs384_only.decode(
+                    sign_for_jwk("oct", token_alg), key, ["HS256", "HS384"]
+                )
+
+    @pytest.mark.parametrize(("kind", "alg"), OTHER_ACCEPTED_ALGORITHM)
+    @pytest.mark.parametrize("disabled_by", ["algorithms", "unregister"])
+    def test_other_algorithm_verifies_when_derived_algorithm_is_disabled(
+        self, kind: str, alg: str, disabled_by: str
+    ) -> None:
+        key = verifying_jwk(kind)
+        derived = key.algorithm_name
+        if disabled_by == "algorithms":
+            jws = PyJWS(algorithms=[alg])
+        else:
+            jws = PyJWS()
+            jws.unregister_algorithm(derived)
+
+        assert jws.decode(sign_for_jwk(kind, alg), key, algorithms=[alg]) == PAYLOAD
+        assert jws.decode(sign_for_jwk(kind, alg), key, [derived, alg]) == PAYLOAD
+        for algorithms in ([derived, alg], None):
+            with pytest.raises(InvalidAlgorithmError, match="Algorithm not supported"):
+                jws.decode(sign_for_jwk(kind, derived), key, algorithms=algorithms)
+
+    @pytest.mark.parametrize(("kind", "alg"), OTHER_ACCEPTED_ALGORITHM)
+    def test_pyjwt_other_algorithm_verifies_when_derived_algorithm_is_disabled(
+        self, kind: str, alg: str
+    ) -> None:
+        key = verifying_jwk(kind)
+        derived = key.algorithm_name
+        signing_key = PyJWK(load_jwk_without_alg(JWKS_WITHOUT_ALG[kind][1])).key
+        claims = {"some": "payload"}
+        pyjwt = PyJWT()
+        pyjwt._jws.unregister_algorithm(derived)
+
+        token = PyJWT().encode(claims, signing_key, algorithm=alg)
+        assert pyjwt.decode(token, key, algorithms=[alg]) == claims
+        token = PyJWT().encode(claims, signing_key, algorithm=derived)
+        with pytest.raises(InvalidAlgorithmError, match="Algorithm not supported"):
+            pyjwt.decode(token, key, algorithms=[derived, alg])
+
+    @pytest.mark.parametrize(("kind", "alg"), OTHER_ACCEPTED_ALGORITHM)
+    def test_other_algorithm_disabled_on_instance_is_refused(
+        self, kind: str, alg: str
+    ) -> None:
+        key = verifying_jwk(kind)
+        derived = key.algorithm_name
+        neither = {"rsa": "RS512", "oct": "HS512"}[kind]
+
+        for jws in (PyJWS(algorithms=[derived]), PyJWS(algorithms=[neither])):
+            with pytest.raises(InvalidAlgorithmError, match="Algorithm not supported"):
+                jws.decode(sign_for_jwk(kind, alg), key, algorithms=[derived, alg])
+
+    @pytest.mark.parametrize(("kind", "alg"), OTHER_ACCEPTED_ALGORITHM)
+    def test_unregister_algorithm_refuses_only_that_algorithm(
+        self, kind: str, alg: str
+    ) -> None:
+        key = verifying_jwk(kind)
+        derived = key.algorithm_name
+        algorithms = [derived, alg]
+
+        for removed, kept in ((derived, alg), (alg, derived)):
+            jws = PyJWS()
+            jws.unregister_algorithm(removed)
+            with pytest.raises(InvalidAlgorithmError, match="Algorithm not supported"):
+                jws.decode(sign_for_jwk(kind, removed), key, algorithms)
+            assert jws.decode(sign_for_jwk(kind, kept), key, algorithms) == PAYLOAD
+
+    @pytest.mark.parametrize(("kind", "alg"), OTHER_ACCEPTED_ALGORITHM)
+    @pytest.mark.parametrize("declared_in", ["jwk", "argument"])
+    def test_declared_algorithm_disabled_on_instance_is_refused(
+        self, kind: str, alg: str, declared_in: str
+    ) -> None:
+        declared = verifying_jwk(kind).algorithm_name
+        if declared_in == "jwk":
+            jwk_data = load_jwk_without_alg(JWKS_WITHOUT_ALG[kind][0])
+            key = PyJWK(dict(jwk_data, alg=declared))
+        else:
+            key = verifying_jwk(kind, algorithm=declared)
+        jws = PyJWS(algorithms=[alg])
+
+        for token_alg in (declared, alg):
+            with pytest.raises(InvalidAlgorithmError, match="Algorithm not supported"):
+                jws.decode(sign_for_jwk(kind, token_alg), key, [declared, alg])
+
+    @pytest.mark.parametrize(("kind", "alg"), OTHER_ACCEPTED_ALGORITHM)
+    def test_decode_looks_up_registered_algorithm_once(
+        self, kind: str, alg: str
+    ) -> None:
+        jws = PyJWS()
+        registry = RegistryDroppingAfterLookup(jws._algorithms, alg)
+        jws._algorithms = registry
+
+        assert jws.decode(sign_for_jwk(kind, alg), verifying_jwk(kind), [alg]) == (
+            PAYLOAD
+        )
+        assert alg not in dict(registry)
+
+    @pytest.mark.parametrize(("kind", "alg"), OTHER_ACCEPTED_ALGORITHM)
+    def test_key_type_object_uses_derived_algorithm_family(
+        self, jws: PyJWS, kind: str, alg: str
+    ) -> None:
+        jwk_data = load_jwk_without_alg(JWKS_WITHOUT_ALG[kind][0])
+        jwk_data["kty"] = KeyTypeObject(jwk_data["kty"])
+        key = PyJWK(jwk_data)
+
+        assert key.algorithm_name == verifying_jwk(kind).algorithm_name
+        assert jws.decode(sign_for_jwk(kind, alg), key, algorithms=[alg]) == PAYLOAD

@@ -616,6 +616,13 @@ verification; do not infer that relationship from those JWK members alone.
     ... )
     {'iss': 'https://dev-87evx9ru.auth0.com/', 'sub': 'aW4Cca79xReLWUz0aE2H6kD0O3cXBVtC@clients', 'aud': 'https://expenses-api', 'iat': 1572006954, 'exp': 1572006964, 'azp': 'aW4Cca79xReLWUz0aE2H6kD0O3cXBVtC', 'gty': 'client-credentials'}
 
+A JWK that has no ``alg`` gets the algorithm derived from its key type, such
+as ``RS256`` for an RSA key. For an RSA or ``oct`` key, ``jwt.decode`` then
+also accepts a token signed with another algorithm of that key type, such as
+``PS256`` for an RSA key or ``HS384`` for an ``oct`` key, when ``algorithms``
+lists it. EC and OKP keys, and a JWK that declares ``alg``, only verify tokens
+that use their own algorithm.
+
 If the ``kid`` is not found in the current key set, ``PyJWKClient``
 automatically refreshes the JWKS from the endpoint and retries before raising
 an error.

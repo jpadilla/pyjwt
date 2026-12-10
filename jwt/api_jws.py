@@ -583,19 +583,35 @@ class PyJWS:
             # Already prepared by Key.from_secret() or Key.load().
             prepared_key = key.prepared
         elif isinstance(key, PyJWK):
-            if key.algorithm_name not in self._valid_algs:
-                raise InvalidAlgorithmError("Algorithm not supported")
-            # The PyJWK has a fixed algorithm bound at construction time.
-            # Verification must use that algorithm, not whatever the token
-            # header advertises, otherwise the caller's allow-list check
-            # above degenerates into a string compare with no behavioural
-            # effect on which algorithm actually verifies the signature.
-            if alg != key.algorithm_name:
-                raise InvalidAlgorithmError(
-                    f"Token algorithm {alg!r} does not match the key's "
-                    f"algorithm {key.algorithm_name!r}"
-                )
-            alg_obj = key.Algorithm
+            # The PyJWK's algorithm is bound at construction time. Verification
+            # uses that algorithm, or, when the key has no declared algorithm,
+            # another algorithm of the key's type that the caller listed above.
+            # The token header alone never selects the algorithm that verifies
+            # the signature, and the algorithm that does must be enabled on this
+            # instance. A PyJWK whose state was not set by PyJWK.__init__, such
+            # as one unpickled from an earlier release, accepts only its own
+            # algorithm.
+            accepted = getattr(key, "_accepted_algorithms", None)
+            if (
+                alg != key.algorithm_name
+                and isinstance(accepted, frozenset)
+                and alg in accepted
+            ):
+                # Look the algorithm up once, so that unregister_algorithm()
+                # in another thread cannot remove it between check and use.
+                registered = self._algorithms.get(alg)
+                if not isinstance(registered, type(key.Algorithm)):
+                    raise InvalidAlgorithmError("Algorithm not supported")
+                alg_obj = registered
+            else:
+                if key.algorithm_name not in self._valid_algs:
+                    raise InvalidAlgorithmError("Algorithm not supported")
+                if alg != key.algorithm_name:
+                    raise InvalidAlgorithmError(
+                        f"Token algorithm {alg!r} does not match the key's "
+                        f"algorithm {key.algorithm_name!r}"
+                    )
+                alg_obj = key.Algorithm
             prepared_key = alg_obj.prepare_key(key.key)
         else:
             try:

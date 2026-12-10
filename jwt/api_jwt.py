@@ -206,6 +206,10 @@ class PyJWT:
         :type key: str or bytes or PyJWK or Key or :py:class:`jwt.algorithms.AllowedPublicKeys`
 
         :param algorithms: allowed algorithms, e.g. ``["ES256"]``
+            If ``key`` is a :class:`PyJWK` or :class:`Key` object, allowed algorithms will default to the key algorithm.
+            If the key's algorithm was derived from its type because the JWK has no ``alg``,
+            the token may use any algorithm listed here for that key type: ``RS*`` or ``PS*``
+            for an RSA key, ``HS*`` for an ``oct`` key.
 
             .. warning::
 
@@ -334,6 +338,9 @@ class PyJWT:
 
         :param algorithms: allowed algorithms, e.g. ``["ES256"]``
             If ``key`` is a :class:`PyJWK` or :class:`Key` object, allowed algorithms will default to the key algorithm.
+            If the key's algorithm was derived from its type because the JWK has no ``alg``,
+            the token may use any algorithm listed here for that key type: ``RS*`` or ``PS*``
+            for an RSA key, ``HS*`` for an ``oct`` key.
 
             .. warning::
 

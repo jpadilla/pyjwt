@@ -7,7 +7,7 @@ import ssl
 import threading
 import time
 from collections.abc import Iterator
-from typing import Any
+from typing import Any, Optional
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest import mock
 from urllib.error import HTTPError, URLError
@@ -21,6 +21,7 @@ from jwt.jwks_client import _NoRedirectHandler
 from jwt.api_jwk import PyJWK, PyJWKSet
 from jwt.exceptions import (
     DecodeError,
+    InvalidAlgorithmError,
     PyJWKClientConnectionError,
     PyJWKClientError,
     PyJWKSetError,
@@ -843,3 +844,37 @@ def test_client_skips_unusable_jwk_set_member(unusable: dict[str, Any]) -> None:
     assert urlopen_mock.call_count == 1
     assert signing_key.key_id == usable["kid"]
     assert jwt.decode(token, signing_key.key, algorithms=["HS256"]) == {"sub": "user"}
+
+
+@crypto_required
+@pytest.mark.parametrize("declared_alg", [None, "RS256"])
+def test_client_key_without_alg_verifies_listed_algorithm(
+    declared_alg: Optional[str],
+) -> None:
+    with open(key_path("jwk_rsa_key.json")) as keyfile:
+        private_jwk = json.load(keyfile)
+    with open(key_path("jwk_rsa_pub.json")) as keyfile:
+        public_jwk = json.load(keyfile)
+    if declared_alg is not None:
+        public_jwk["alg"] = declared_alg
+    token = jwt.encode(
+        {"sub": "user"},
+        PyJWK.from_dict(private_jwk).key,
+        algorithm="PS256",
+        headers={"kid": public_jwk["kid"]},
+    )
+
+    with mocked_success_response({"keys": [public_jwk]}):
+        jwks_client = PyJWKClient("https://example.test/.well-known/jwks.json")
+        signing_key = jwks_client.get_signing_key_from_jwt(token)
+
+    with pytest.raises(InvalidAlgorithmError):
+        jwt.decode(token, signing_key, algorithms=["RS256"])
+    with pytest.raises(InvalidAlgorithmError):
+        jwt.decode(token, signing_key)
+    if declared_alg is None:
+        decoded = jwt.decode(token, signing_key, algorithms=["RS256", "PS256"])
+        assert decoded == {"sub": "user"}
+    else:
+        with pytest.raises(InvalidAlgorithmError):
+            jwt.decode(token, signing_key, algorithms=["RS256", "PS256"])

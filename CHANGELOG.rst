@@ -69,9 +69,9 @@ Fixed
 - Encoding with a falsy ``alg`` header, such as ``None`` or ``""``, now
   writes the algorithm the token is signed with, instead of the falsy
   value.
-- ``PyJWK`` keys now respect algorithms disabled on a ``PyJWS``/``PyJWT``
-  instance when decoding, raising ``InvalidAlgorithmError``, as raw keys
-  and encoding already did.
+- Decoding with a ``PyJWK`` now raises ``InvalidAlgorithmError`` when the
+  token's algorithm is disabled on the ``PyJWS``/``PyJWT`` instance. Raw
+  keys and encoding already refused disabled algorithms.
 - The HMAC raw-key check now also refuses OpenSSH security-key public keys
   (``sk-ssh-ed25519@openssh.com`` and ``sk-ecdsa-sha2-nistp256@openssh.com``),
   ML-DSA-44 and Ed25519 composite OpenSSH public keys
@@ -118,6 +118,18 @@ Changed
   uses the algorithm derived from ``kty``. Any other value, including an
   empty JSON array or object, ``0`` and ``false``, raises ``PyJWKError``.
   ``PyJWKSet`` skips such members like other invalid keys.
+- When a ``PyJWK`` has no declared algorithm (no ``algorithm`` argument, and
+  no ``alg`` or an empty one in the JWK), decoding now accepts a token whose
+  algorithm fits the key type and is listed in ``algorithms``: ``RS256``,
+  ``RS384``, ``RS512``, ``PS256``, ``PS384`` or ``PS512`` for an RSA key, and
+  ``HS256``, ``HS384`` or ``HS512`` for an ``oct`` key. An algorithm other
+  than the one derived from the key type must also be registered on the
+  decoding ``PyJWS`` instance, and the signature is then verified with the
+  object registered for it; the derived algorithm need not be enabled
+  there. Previously only the key's own algorithm was accepted, as it still
+  is for keys with a declared algorithm, EC and OKP keys, calls without
+  ``algorithms``, and a ``PyJWK`` that did not run this release's
+  ``PyJWK.__init__``, such as one unpickled from an earlier release.
 - Add public ``jwt.decode`` regression coverage for AWS ALB-style padded
   ES256 tokens, including rejection of tampered payloads and signatures,
   in `#1211 <https://github.com/jpadilla/pyjwt/pull/1211>`__.

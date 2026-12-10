@@ -18,6 +18,7 @@ from jwt.exceptions import (
     DecodeError,
     ExpiredSignatureError,
     ImmatureSignatureError,
+    InvalidAlgorithmError,
     InvalidAudienceError,
     InvalidIssuedAtError,
     InvalidIssuerError,
@@ -26,7 +27,7 @@ from jwt.exceptions import (
     InvalidSubjectError,
     MissingRequiredClaimError,
 )
-from jwt.utils import base64url_decode
+from jwt.utils import base64url_decode, base64url_encode
 from jwt.warnings import RemovedInPyjwt3Warning
 
 from .utils import crypto_required, key_path, utc_timestamp
@@ -122,6 +123,49 @@ class TestJWT:
         token = jwt.encode(payload, jwk)
         header = jwt.decode_complete(token, jwk, algorithms=["HS384"])["header"]
         assert header["alg"] == "HS384"
+
+    @crypto_required
+    def test_decode_with_jwk_without_alg_accepts_listed_algorithm(
+        self, jwt: PyJWT
+    ) -> None:
+        with open(key_path("jwk_rsa_key.json")) as keyfile:
+            private_jwk = json.load(keyfile)
+        with open(key_path("jwk_rsa_pub.json")) as keyfile:
+            public_data = json.load(keyfile)
+        public_jwk = PyJWK(public_data)
+        payload = {"hello": "world"}
+        token = jwt.encode(payload, PyJWK(private_jwk).key, algorithm="PS256")
+
+        assert jwt.decode(token, public_jwk, algorithms=["RS256", "PS256"]) == payload
+        assert pyjwt.decode(token, public_jwk, algorithms=["PS256"]) == payload
+        decoded = pyjwt.decode_complete(token, public_jwk, algorithms=["PS256"])
+        assert decoded["header"]["alg"] == "PS256"
+        with pytest.raises(InvalidAlgorithmError):
+            pyjwt.decode(token, public_jwk)
+        with pytest.raises(InvalidAlgorithmError):
+            pyjwt.decode(token, public_jwk, algorithms=["RS256"])
+        declared = PyJWK(dict(public_data, alg="RS256"))
+        with pytest.raises(InvalidAlgorithmError):
+            pyjwt.decode(token, declared, algorithms=["RS256", "PS256"])
+
+    def test_decode_with_jwk_without_alg_rejects_algorithm_of_other_key_type(
+        self, jwt: PyJWT
+    ) -> None:
+        with open(key_path("jwk_hmac.json")) as keyfile:
+            jwk_data = json.load(keyfile)
+        del jwk_data["alg"]
+        key = PyJWK(jwk_data)
+        payload = {"hello": "world"}
+        token = jwt.encode(payload, key.key, algorithm="HS384")
+
+        assert jwt.decode(token, key, algorithms=["HS384"]) == payload
+        for alg in ("RS256", "PS256", "ES256", "EdDSA", "none"):
+            header = json.dumps({"alg": alg}).encode()
+            other = token.replace(
+                token.split(".")[0], base64url_encode(header).decode()
+            )
+            with pytest.raises(InvalidAlgorithmError):
+                pyjwt.decode(other, key, algorithms=[alg, "HS384"])
 
     def test_decodes_valid_jwt(self, jwt: PyJWT) -> None:
         example_payload = {"hello": "world"}
