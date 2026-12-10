@@ -545,9 +545,12 @@ if has_crypto:
                     self.check_crypto_key_type(public_key)
                     return cast(RSAPublicKey, public_key)
                 else:
-                    private_key: PrivateKeyTypes = load_pem_private_key(
-                        key_bytes, password=None
-                    )
+                    try:
+                        private_key: PrivateKeyTypes = load_pem_private_key(
+                            key_bytes, password=None
+                        )
+                    except UnsupportedAlgorithm as e:
+                        raise InvalidKeyError(f"Unsupported RSA key: {e}") from e
                     self.check_crypto_key_type(private_key)
                     return cast(RSAPrivateKey, private_key)
             except ValueError:
