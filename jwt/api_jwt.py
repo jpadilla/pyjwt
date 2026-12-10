@@ -61,6 +61,7 @@ class PyJWT:
             "verify_jti": True,
             "require": [],
             "strict_aud": False,
+            "extra_allowed_audiences": None,
             "enforce_minimum_key_length": False,
         }
 
@@ -414,7 +415,10 @@ class PyJWT:
 
         if options["verify_aud"]:
             self._validate_aud(
-                payload, audience, strict=options.get("strict_aud", False)
+                payload,
+                audience,
+                strict=options.get("strict_aud", False),
+                extra_allowed_audiences=options.get("extra_allowed_audiences"),
             )
 
         if options["verify_sub"]:
@@ -518,6 +522,7 @@ class PyJWT:
         audience: str | Iterable[str] | None,
         *,
         strict: bool = False,
+        extra_allowed_audiences: Container[str] | None = None,
     ) -> None:
         if audience is None:
             if "aud" not in payload or not payload["aud"]:
@@ -558,9 +563,21 @@ class PyJWT:
 
         if isinstance(audience, str):
             audience = [audience]
+        else:
+            # A list, since it may be read more than once below.
+            audience = list(audience)
 
         if all(aud not in audience_claims for aud in audience):
             raise InvalidAudienceError("Audience doesn't match")
+
+        # OpenID Connect Core 1.0, section 3.1.3.7: the token must also be
+        # rejected if it contains audiences the caller does not trust.
+        if extra_allowed_audiences is not None:
+            if isinstance(extra_allowed_audiences, str):
+                extra_allowed_audiences = [extra_allowed_audiences]
+            for aud in audience_claims:
+                if aud not in audience and aud not in extra_allowed_audiences:
+                    raise InvalidAudienceError("Audience contains an untrusted value")
 
     def _validate_iss(
         self, payload: dict[str, Any], issuer: Container[str] | str | None
