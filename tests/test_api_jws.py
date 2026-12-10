@@ -1,5 +1,6 @@
 import json
 from decimal import Decimal
+from typing import Any
 
 import pytest
 
@@ -121,7 +122,7 @@ class TestJWS:
     @pytest.mark.parametrize("alg", [["HS256"], {"HS256": True}, 256, True])
     @pytest.mark.parametrize("algorithms", [["HS256"], {"HS256"}, frozenset({"HS256"})])
     def test_decode_rejects_non_string_alg_header(
-        self, jws: PyJWS, payload: bytes, alg: object, algorithms: object
+        self, jws: PyJWS, payload: bytes, alg: object, algorithms: Any
     ) -> None:
         secret = "secret"
         header = base64url_encode(json.dumps({"alg": alg, "typ": "JWT"}).encode())
