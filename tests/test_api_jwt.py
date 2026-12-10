@@ -1081,6 +1081,114 @@ class TestJWT:
             algorithms=["HS256"],
         )
 
+    @pytest.mark.parametrize(
+        "aud",
+        ["urn:client", ["urn:client"], ["urn:client", "urn:trusted"]],
+    )
+    def test_decode_extra_allowed_audiences_ok(
+        self, jwt: PyJWT, payload: dict[str, object], aud: object
+    ) -> None:
+        secret = "secret"
+        payload["aud"] = aud
+        jwt_message = jwt.encode(payload, secret)
+
+        decoded = jwt.decode(
+            jwt_message,
+            secret,
+            audience="urn:client",
+            options={"extra_allowed_audiences": ["urn:trusted"]},
+            algorithms=["HS256"],
+        )
+        assert decoded["aud"] == aud
+
+    @pytest.mark.parametrize(
+        ("aud", "message"),
+        [
+            ("urn:untrusted", "Audience doesn't match"),
+            (["urn:untrusted"], "Audience doesn't match"),
+            (["urn:trusted"], "Audience doesn't match"),
+            (["urn:client", "urn:untrusted"], "Audience contains an untrusted value"),
+            (
+                ["urn:client", "urn:trusted", "urn:untrusted"],
+                "Audience contains an untrusted value",
+            ),
+        ],
+    )
+    def test_decode_extra_allowed_audiences_rejects_untrusted(
+        self,
+        jwt: PyJWT,
+        payload: dict[str, object],
+        aud: object,
+        message: str,
+    ) -> None:
+        secret = "secret"
+        payload["aud"] = aud
+        jwt_message = jwt.encode(payload, secret)
+
+        with pytest.raises(InvalidAudienceError, match=message):
+            jwt.decode(
+                jwt_message,
+                secret,
+                audience="urn:client",
+                options={"extra_allowed_audiences": ["urn:trusted"]},
+                algorithms=["HS256"],
+            )
+
+    def test_decode_extra_allowed_audiences_empty(
+        self, jwt: PyJWT, payload: dict[str, object]
+    ) -> None:
+        secret = "secret"
+        payload["aud"] = ["urn:foo", "urn:bar"]
+        jwt_message = jwt.encode(payload, secret)
+
+        # Decodes without `extra_allowed_audiences`.
+        jwt.decode(
+            jwt_message,
+            secret,
+            audience="urn:foo",
+            algorithms=["HS256"],
+        )
+
+        # Decodes when every claimed audience is in `audience`.
+        jwt.decode(
+            jwt_message,
+            secret,
+            audience=["urn:foo", "urn:bar"],
+            options={"extra_allowed_audiences": []},
+            algorithms=["HS256"],
+        )
+
+        # Fails when the token lists an audience outside `audience`.
+        with pytest.raises(
+            InvalidAudienceError, match="Audience contains an untrusted value"
+        ):
+            jwt.decode(
+                jwt_message,
+                secret,
+                audience="urn:foo",
+                options={"extra_allowed_audiences": []},
+                algorithms=["HS256"],
+            )
+
+    def test_decode_extra_allowed_audiences_as_string(
+        self, jwt: PyJWT, payload: dict[str, object]
+    ) -> None:
+        secret = "secret"
+        payload["aud"] = ["urn:client", "urn:trust"]
+        jwt_message = jwt.encode(payload, secret)
+
+        # A string is one audience, not a set of substrings.
+        with pytest.raises(
+            InvalidAudienceError, match="Audience contains an untrusted value"
+        ):
+            jwt.decode(
+                jwt_message,
+                secret,
+                audience="urn:client",
+                options={"extra_allowed_audiences": "urn:trusted"},  # type: ignore[arg-type]
+                algorithms=["HS256"],
+            )
+
     # -------------------- Sub Claim Tests --------------------
 
     def test_encode_decode_sub_claim(self, jwt: PyJWT) -> None:
