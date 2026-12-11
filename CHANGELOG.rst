@@ -14,6 +14,18 @@ Fixed
   key uses a curve the cryptography backend doesn't support, and skip the
   P-192 tests on such backends (`#1153 <https://github.com/jpadilla/pyjwt/issues/1153>`__).
 
+- Document fixes for published advisories `GHSA-jwrc-g2q2-pq5p <https://github.com/jpadilla/pyjwt/security/advisories/GHSA-jwrc-g2q2-pq5p>`__,
+  `GHSA-42vr-xj54-vc7v <https://github.com/jpadilla/pyjwt/security/advisories/GHSA-42vr-xj54-vc7v>`__,
+  and `GHSA-x33g-cr3x-6449 <https://github.com/jpadilla/pyjwt/security/advisories/GHSA-x33g-cr3x-6449>`__.
+- Catch ``RecursionError`` in JWK string-parsing entry points
+  (``from_jwk`` and ``from_json``) and raise ``InvalidKeyError`` instead.
+  For malformed JSON, callers of ``PyJWK.from_json`` and ``PyJWKSet.from_json``
+  that catch ``ValueError`` or ``JSONDecodeError`` must now catch
+  ``InvalidKeyError``. The parser exception is available as ``__cause__``.
+- Support Ed448 keys in ``PyJWK`` algorithm inference.
+- Fix formatting of the EC ``d``-length error message, and differentiate
+  base64url segment-encoding errors from padding errors.
+
 Changed
 ~~~~~~~
 

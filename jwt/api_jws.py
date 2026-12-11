@@ -4,10 +4,11 @@ import binascii
 import json
 import warnings
 from collections.abc import Sequence
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, get_args
 
 from .algorithms import (
     Algorithm,
+    AllowedPublicKeys,
     get_default_algorithms,
     has_crypto,
     requires_cryptography,
@@ -24,7 +25,7 @@ from .utils import base64url_decode, base64url_encode
 from .warnings import InsecureKeyLengthWarning, RemovedInPyjwt3Warning
 
 if TYPE_CHECKING:
-    from .algorithms import AllowedPrivateKeys, AllowedPublicKeys
+    from .algorithms import AllowedPrivateKeys
     from .types import SigOptions
 
 _ALGORITHM_UNSET = object()
@@ -199,6 +200,8 @@ class PyJWS:
         alg_obj = self.get_algorithm_by_name(algorithm_)
         if isinstance(key, PyJWK):
             key = key.key
+            if isinstance(key, get_args(AllowedPublicKeys)):
+                raise InvalidKeyError("Cannot sign with a public key")
         key = alg_obj.prepare_key(key)
 
         key_length_msg = alg_obj.check_key_length(key)
@@ -338,18 +341,18 @@ class PyJWS:
         if padding and len(segment) % 4 != 0:
             raise DecodeError(f"Invalid {name} padding")
 
-        if len(stripped) % 4 == 1 or any(
-            character not in _BASE64URL_ALPHABET for character in stripped
-        ):
+        if len(stripped) % 4 == 1:
             raise DecodeError(f"Invalid {name} padding")
+        if any(character not in _BASE64URL_ALPHABET for character in stripped):
+            raise DecodeError(f"Invalid {name} segment encoding")
 
         try:
             decoded = base64url_decode(stripped)
         except (TypeError, binascii.Error) as err:
-            raise DecodeError(f"Invalid {name} padding") from err
+            raise DecodeError(f"Invalid {name} segment encoding") from err
 
         if base64url_encode(decoded) != stripped:
-            raise DecodeError(f"Invalid {name} padding")
+            raise DecodeError(f"Non-canonical {name} segment encoding")
 
         return decoded
 

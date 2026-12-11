@@ -468,7 +468,7 @@ class HMACAlgorithm(Algorithm):
                 obj = jwk
             else:
                 raise ValueError
-        except ValueError:
+        except (ValueError, RecursionError):
             raise InvalidKeyError("Key is not valid JSON") from None
 
         if obj.get("kty") != "oct":
@@ -616,7 +616,7 @@ if has_crypto:
                     obj = jwk
                 else:
                     raise ValueError
-            except ValueError:
+            except (ValueError, RecursionError):
                 raise InvalidKeyError("Key is not valid JSON") from None
 
             if obj.get("kty") != "RSA":
@@ -845,7 +845,7 @@ if has_crypto:
                     obj = jwk
                 else:
                     raise ValueError
-            except ValueError:
+            except (ValueError, RecursionError):
                 raise InvalidKeyError("Key is not valid JSON") from None
 
             if obj.get("kty") != "EC":
@@ -897,18 +897,21 @@ if has_crypto:
                 curve=curve_obj,
             )
 
-            if "d" not in obj:
-                return public_numbers.public_key()
+            try:
+                if "d" not in obj:
+                    return public_numbers.public_key()
 
-            d = base64url_decode(obj.get("d"))
-            if len(d) != len(x):
-                raise InvalidKeyError(
-                    "D should be {} bytes for curve {}", len(x), curve
-                )
+                d = base64url_decode(obj.get("d"))
+                if len(d) != len(x):
+                    raise InvalidKeyError(
+                        f"D should be {len(x)} bytes for curve {curve}"
+                    )
 
-            return EllipticCurvePrivateNumbers(
-                int.from_bytes(d, byteorder="big"), public_numbers
-            ).private_key()
+                return EllipticCurvePrivateNumbers(
+                    int.from_bytes(d, byteorder="big"), public_numbers
+                ).private_key()
+            except ValueError as error:
+                raise InvalidKeyError("Invalid EC key parameters") from error
 
     class RSAPSSAlgorithm(RSAAlgorithm):
         """
@@ -972,14 +975,17 @@ if has_crypto:
             key_bytes = key.encode("utf-8") if isinstance(key, str) else key
 
             loaded_key: PublicKeyTypes | PrivateKeyTypes
-            if "-----BEGIN PUBLIC" in key_str:
-                loaded_key = load_pem_public_key(key_bytes)
-            elif "-----BEGIN PRIVATE" in key_str:
-                loaded_key = load_pem_private_key(key_bytes, password=None)
-            elif key_str[0:4] == "ssh-":
-                loaded_key = load_ssh_public_key(key_bytes)
-            else:
-                raise InvalidKeyError("Not a public or private key")
+            try:
+                if "-----BEGIN PUBLIC" in key_str:
+                    loaded_key = load_pem_public_key(key_bytes)
+                elif "-----BEGIN PRIVATE" in key_str:
+                    loaded_key = load_pem_private_key(key_bytes, password=None)
+                elif key_str[0:4] == "ssh-":
+                    loaded_key = load_ssh_public_key(key_bytes)
+                else:
+                    raise InvalidKeyError("Not a public or private key")
+            except (ValueError, UnsupportedAlgorithm) as error:
+                raise InvalidKeyError("Not a public or private key") from error
 
             # Explicit check the key to prevent confusing errors from cryptography
             self.check_crypto_key_type(loaded_key)
@@ -1089,7 +1095,7 @@ if has_crypto:
                     obj = jwk
                 else:
                     raise ValueError
-            except ValueError:
+            except (ValueError, RecursionError):
                 raise InvalidKeyError("Key is not valid JSON") from None
 
             if obj.get("kty") != "OKP":
