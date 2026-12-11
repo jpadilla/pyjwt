@@ -480,7 +480,6 @@ class HMACAlgorithm(Algorithm):
             return json.dumps(jwk)
 
     @staticmethod
-    @_wrap_jwk_errors
     def from_jwk(jwk: str | JWKDict) -> bytes:
         try:
             if isinstance(jwk, str):
@@ -495,7 +494,10 @@ class HMACAlgorithm(Algorithm):
         if obj.get("kty") != "oct":
             raise InvalidKeyError("Not an HMAC key")
 
-        key_bytes = base64url_decode(obj["k"])
+        try:
+            key_bytes = base64url_decode(obj["k"])
+        except (TypeError, ValueError) as err:
+            raise InvalidKeyError(f"Unable to construct key from JWK: {err}") from err
         if len(key_bytes) == 0:
             raise InvalidKeyError("HMAC key must not be empty.")
         return key_bytes
