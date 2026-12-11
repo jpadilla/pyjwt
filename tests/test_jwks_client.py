@@ -169,7 +169,10 @@ class TestPyJWKClient:
             def log_message(self, _format: str, *args: object) -> None:
                 return
 
-        server = ThreadingHTTPServer(("127.0.0.1", 0), RedirectHandler)
+        try:
+            server = ThreadingHTTPServer(("127.0.0.1", 0), RedirectHandler)
+        except PermissionError:
+            pytest.skip("cannot bind loopback socket in this environment")
         base_url = f"http://127.0.0.1:{server.server_port}"
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()

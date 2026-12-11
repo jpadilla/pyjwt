@@ -1,3 +1,4 @@
+import json
 import os
 from calendar import timegm
 from datetime import datetime, timezone
@@ -5,6 +6,16 @@ from datetime import datetime, timezone
 import pytest
 
 from jwt.algorithms import has_crypto
+
+
+def deeply_nested_json() -> str:
+    for depth in (10_000, 50_000, 100_000, 250_000):
+        data = '{"n":' * depth + "{}" + "}" * depth
+        try:
+            json.loads(data)
+        except RecursionError:
+            return data
+    pytest.skip("JSON decoder accepts nesting up to 250,000 levels")
 
 
 def utc_timestamp() -> int:

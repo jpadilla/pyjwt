@@ -678,7 +678,7 @@ class TestJWS:
         header, encoded_payload, signature = token.split(".")
         mutated_token = ".".join((header, encoded_payload, f"{signature}!!!!"))
 
-        with pytest.raises(DecodeError, match="Invalid crypto padding"):
+        with pytest.raises(DecodeError, match="Invalid crypto segment encoding"):
             jws.decode(mutated_token, secret, algorithms=["HS256"])
 
     def test_decode_accepts_padded_crypto_segment(
@@ -705,7 +705,7 @@ class TestJWS:
             (header, encoded_payload, signature[:2] + "=" + signature[2:])
         )
 
-        with pytest.raises(DecodeError, match="Invalid crypto padding"):
+        with pytest.raises(DecodeError, match="Invalid crypto segment encoding"):
             jws.decode(mutated_token, secret, algorithms=["HS256"])
 
     @pytest.mark.parametrize(
@@ -718,11 +718,20 @@ class TestJWS:
         assert PyJWS._decode_base64url_segment(segment, "crypto") == decoded
 
     @pytest.mark.parametrize(
-        "segment",
-        [b"Zg===", b"Zg=", b"a", b"Z?==", b"Zh", b"Zh=="],
+        ("segment", "match"),
+        [
+            (b"Zg===", "Invalid crypto padding"),
+            (b"Zg=", "Invalid crypto padding"),
+            (b"a", "Invalid crypto padding"),
+            (b"Z?==", "Invalid crypto segment encoding"),
+            (b"Zh", "Non-canonical crypto segment encoding"),
+            (b"Zh==", "Non-canonical crypto segment encoding"),
+        ],
     )
-    def test_decode_rejects_invalid_base64url_padding(self, segment: bytes) -> None:
-        with pytest.raises(DecodeError, match="Invalid crypto padding"):
+    def test_decode_rejects_invalid_base64url_padding(
+        self, segment: bytes, match: str
+    ) -> None:
+        with pytest.raises(DecodeError, match=match):
             PyJWS._decode_base64url_segment(segment, "crypto")
 
     def test_decode_with_algo_none_should_fail(

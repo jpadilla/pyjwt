@@ -60,6 +60,8 @@ class PyJWK:
                     raise InvalidKeyError(f"crv is not found: {self._jwk_data}")
                 if crv == "Ed25519":
                     algorithm = "EdDSA"
+                elif crv == "Ed448":
+                    algorithm = "EdDSA"
                 else:
                     raise InvalidKeyError(f"Unsupported crv: {crv}")
             else:
@@ -109,7 +111,10 @@ class PyJWK:
 
         :rtype: PyJWK
         """
-        obj = json.loads(data)
+        try:
+            obj = json.loads(data)
+        except (ValueError, RecursionError) as error:
+            raise InvalidKeyError("Key is not valid JSON") from error
         return PyJWK.from_dict(obj, algorithm)
 
     @property
@@ -171,7 +176,10 @@ class PyJWKSet:
 
     @staticmethod
     def from_json(data: str) -> PyJWKSet:
-        obj = json.loads(data)
+        try:
+            obj = json.loads(data)
+        except (ValueError, RecursionError) as error:
+            raise InvalidKeyError("JWK Set is not valid JSON") from error
         return PyJWKSet.from_dict(obj)
 
     def __getitem__(self, kid: str) -> PyJWK:

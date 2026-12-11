@@ -4,12 +4,17 @@ from typing import Callable, Union, cast
 
 import pytest
 
-from jwt.algorithms import HMACAlgorithm, NoneAlgorithm, has_crypto
+from jwt.algorithms import (
+    HMACAlgorithm,
+    NoneAlgorithm,
+    get_default_algorithms,
+    has_crypto,
+)
 from jwt.exceptions import InvalidKeyError
-from jwt.utils import base64url_decode
+from jwt.utils import base64url_decode, base64url_encode
 
 from .keys import load_ec_pub_key_p_521, load_hmac_key, load_rsa_pub_key
-from .utils import crypto_required, key_path, p192_required
+from .utils import crypto_required, deeply_nested_json, key_path, p192_required
 
 if has_crypto:
     from cryptography import x509
@@ -38,6 +43,38 @@ if has_crypto:
 
 
 class TestAlgorithms:
+    @crypto_required
+    def test_okp_prepare_key_rejects_malformed_pem(self) -> None:
+        pem = b"-----BEGIN PUBLIC KEY-----\ninvalid\n-----END PUBLIC KEY-----"
+        with pytest.raises(InvalidKeyError, match="Not a public or private key") as exc:
+            OKPAlgorithm().prepare_key(pem)
+        assert isinstance(exc.value.__cause__, ValueError)
+
+    @crypto_required
+    @pytest.mark.parametrize("private", [False, True], ids=["public", "private"])
+    def test_ec_from_jwk_rejects_off_curve_point(self, private: bool) -> None:
+        zero = base64url_encode(bytes(32)).decode()
+        jwk = {"kty": "EC", "crv": "P-256", "x": zero, "y": zero}
+        if private:
+            jwk["d"] = base64url_encode((1).to_bytes(32, "big")).decode()
+        with pytest.raises(InvalidKeyError, match="Invalid EC key parameters") as exc:
+            ECAlgorithm.from_jwk(jwk)
+        assert isinstance(exc.value.__cause__, ValueError)
+
+    @pytest.mark.parametrize(
+        "algorithm",
+        [
+            "HS256",
+            pytest.param("RS256", marks=crypto_required),
+            pytest.param("ES256", marks=crypto_required),
+            pytest.param("EdDSA", marks=crypto_required),
+        ],
+    )
+    def test_from_jwk_rejects_deeply_nested_json(self, algorithm: str) -> None:
+        data = deeply_nested_json()
+        with pytest.raises(InvalidKeyError, match="Key is not valid JSON"):
+            get_default_algorithms()[algorithm].from_jwk(data)
+
     def test_check_crypto_key_type_should_fail_when_not_using_crypto(self) -> None:
         """If has_crypto is False, or if _crypto_key_types is None, then this method should throw."""
 

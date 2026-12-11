@@ -1,7 +1,9 @@
 import json
+from typing import Callable
 
 import pytest
 
+import jwt
 from jwt.algorithms import has_crypto
 from jwt.api_jwk import PyJWK, PyJWKSet
 from jwt.exceptions import (
@@ -11,10 +13,34 @@ from jwt.exceptions import (
     PyJWKSetError,
 )
 
-from .utils import crypto_required, key_path, no_crypto_required
+from .utils import crypto_required, deeply_nested_json, key_path, no_crypto_required
 
 if has_crypto:
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+    from cryptography.hazmat.primitives.asymmetric.ed448 import (
+        Ed448PrivateKey,
+        Ed448PublicKey,
+    )
+
     from jwt.algorithms import ECAlgorithm, HMACAlgorithm, OKPAlgorithm, RSAAlgorithm
+
+
+@pytest.mark.parametrize(
+    ("parse", "message"),
+    [
+        (PyJWK.from_json, "Key is not valid JSON"),
+        (PyJWKSet.from_json, "JWK Set is not valid JSON"),
+    ],
+)
+@pytest.mark.parametrize("deep", [False, True], ids=["malformed", "deeply_nested"])
+def test_from_json_wraps_parser_errors(
+    parse: Callable[[str], object], message: str, deep: bool
+) -> None:
+    data = deeply_nested_json() if deep else "{not json"
+    with pytest.raises(InvalidKeyError, match=message) as exc:
+        parse(data)
+    cause = RecursionError if deep else json.JSONDecodeError
+    assert isinstance(exc.value.__cause__, cause)
 
 
 class TestPyJWK:
@@ -167,6 +193,31 @@ class TestPyJWK:
         assert jwk.key_type == "OKP"
         assert isinstance(jwk.Algorithm, OKPAlgorithm)
         assert jwk.algorithm_name == "EdDSA"
+        assert isinstance(jwk.key, Ed25519PublicKey)
+
+    @crypto_required
+    def test_ed448_public_jwk_infers_eddsa(self) -> None:
+        public_key = Ed448PrivateKey.generate().public_key()
+        jwk = PyJWK.from_dict(OKPAlgorithm.to_jwk(public_key, as_dict=True))
+
+        assert jwk.algorithm_name == "EdDSA"
+        assert isinstance(jwk.key, Ed448PublicKey)
+
+    @crypto_required
+    def test_encode_rejects_public_jwk(self) -> None:
+        public_key = Ed448PrivateKey.generate().public_key()
+        jwk = PyJWK.from_dict(OKPAlgorithm.to_jwk(public_key, as_dict=True))
+        with pytest.raises(InvalidKeyError, match="Cannot sign with a public key"):
+            jwt.encode({}, jwk)
+
+    @crypto_required
+    def test_ed448_private_jwk_round_trip(self) -> None:
+        private_key = Ed448PrivateKey.generate()
+        jwk = PyJWK.from_dict(OKPAlgorithm.to_jwk(private_key, as_dict=True))
+        claims = {"sub": "ed448-test"}
+
+        token = jwt.encode(claims, jwk)
+        assert jwt.decode(token, jwk, algorithms=["EdDSA"]) == claims
 
     @crypto_required
     def test_from_dict_should_throw_exception_if_arg_is_invalid(self) -> None:
@@ -215,7 +266,7 @@ class TestPyJWK:
     def test_missing_crypto_library_good_error_message(self) -> None:
         with pytest.raises(PyJWKError) as exc:
             PyJWK({"kty": "dummy"}, algorithm="RS256")
-            assert "cryptography" in str(exc.value)
+        assert "cryptography" in str(exc.value)
 
     @no_crypto_required
     def test_missing_crypto_library_raises_missing_cryptography_error(self) -> None:
