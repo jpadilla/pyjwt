@@ -726,6 +726,10 @@ class TestPyJWKClient:
             jwks_client = PyJWKClient(url, lifespan=-1)
             assert jwks_client is None
 
+    def test_rejects_nan_lifespan(self) -> None:
+        with pytest.raises(PyJWKClientError, match="Lifespan must be greater than 0"):
+            PyJWKClient("https://example.com/jwks.json", lifespan=float("nan"))
+
     @pytest.mark.parametrize(
         "uri",
         [

@@ -13,6 +13,8 @@ Fixed
 - Raise ``InvalidKeyError`` instead of ``UnsupportedAlgorithm`` when an EC
   key uses a curve the cryptography backend doesn't support, and skip the
   P-192 tests on such backends (`#1153 <https://github.com/jpadilla/pyjwt/issues/1153>`__).
+- Reject a NaN ``lifespan`` in ``PyJWKClient`` instead of silently creating
+  a JWK Set cache that never expires.
 
 Changed
 ~~~~~~~
