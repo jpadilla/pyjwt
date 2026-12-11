@@ -24,7 +24,7 @@ class PyJWK:
         :type jwk_data: dict[str, typing.Any]
         :param algorithm: The key algorithm. If not specified, the key's ``alg`` will be used.
         :type algorithm: str or None
-        :raises InvalidKeyError: If the key type (``kty``) is not found or unsupported, or if the curve (``crv``) is not found or unsupported.
+        :raises InvalidKeyError: If the key type (``kty``) is not found or unsupported, if the curve (``crv``) is not found or unsupported, or if ``alg`` is not a string or is ``"none"``.
         :raises MissingCryptographyError: If the algorithm requires ``cryptography`` to be installed and it is not available.
         :raises PyJWKError: If unable to find an algorithm for the key.
         """
@@ -36,6 +36,11 @@ class PyJWK:
 
         if not algorithm and isinstance(self._jwk_data, dict):
             algorithm = self._jwk_data.get("alg", None)
+            if algorithm is not None and not isinstance(algorithm, str):
+                # RFC 7517 §4.4: "alg" is a string. An unhashable value such
+                # as a list would otherwise reach the algorithm registry
+                # lookup below as an uncaught TypeError.
+                raise InvalidKeyError(f"alg is not a string: {self._jwk_data}")
 
         if not algorithm:
             # Determine alg with kty (and crv).
@@ -64,6 +69,13 @@ class PyJWK:
                     raise InvalidKeyError(f"Unsupported crv: {crv}")
             else:
                 raise InvalidKeyError(f"Unsupported kty: {kty}")
+
+        if algorithm == "none":
+            # "none" is the absence of a signature rather than a key
+            # algorithm, so no key can be bound to it. NoneAlgorithm.from_jwk
+            # raises NotImplementedError, which escapes PyJWKSet's
+            # unusable-key handling.
+            raise InvalidKeyError('"none" is not a valid algorithm for a JWK')
 
         if not has_crypto and algorithm in requires_cryptography:
             raise MissingCryptographyError(
