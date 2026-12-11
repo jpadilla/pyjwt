@@ -25,7 +25,7 @@ from .warnings import InsecureKeyLengthWarning, RemovedInPyjwt3Warning
 
 if TYPE_CHECKING:
     from .algorithms import AllowedPrivateKeys, AllowedPublicKeys
-    from .types import SigOptions
+    from .types import JWKDict, SigOptions
 
 _ALGORITHM_UNSET = object()
 _BASE64URL_ALPHABET = (
@@ -222,7 +222,7 @@ class PyJWS:
     def decode_complete(
         self,
         jwt: str | bytes,
-        key: AllowedPublicKeys | PyJWK | str | bytes = "",
+        key: AllowedPublicKeys | PyJWK | JWKDict | str | bytes = "",
         algorithms: Sequence[str] | None = None,
         options: SigOptions | None = None,
         detached_payload: bytes | None = None,
@@ -293,7 +293,7 @@ class PyJWS:
     def decode(
         self,
         jwt: str | bytes,
-        key: AllowedPublicKeys | PyJWK | str | bytes = "",
+        key: AllowedPublicKeys | PyJWK | JWKDict | str | bytes = "",
         algorithms: Sequence[str] | None = None,
         options: SigOptions | None = None,
         detached_payload: bytes | None = None,
@@ -399,7 +399,7 @@ class PyJWS:
         signing_input: bytes,
         header: dict[str, Any],
         signature: bytes,
-        key: AllowedPublicKeys | PyJWK | str | bytes = "",
+        key: AllowedPublicKeys | PyJWK | JWKDict | str | bytes = "",
         algorithms: Sequence[str] | None = None,
         options: SigOptions | None = None,
     ) -> None:
@@ -433,7 +433,22 @@ class PyJWS:
                 alg_obj = self.get_algorithm_by_name(alg)
             except NotImplementedError as e:
                 raise InvalidAlgorithmError("Algorithm not supported") from e
-            prepared_key = alg_obj.prepare_key(key)
+            if isinstance(key, dict):
+                jwk_alg = key.get("alg")
+                if jwk_alg is not None and jwk_alg != alg:
+                    raise InvalidAlgorithmError(
+                        f"Token algorithm {alg!r} does not match the key's "
+                        f"algorithm {jwk_alg!r}"
+                    )
+                try:
+                    jwk_key = alg_obj.from_jwk(key)
+                except (KeyError, NotImplementedError, TypeError, ValueError) as e:
+                    raise InvalidKeyError(
+                        f"Unable to construct key from JWK: {e}"
+                    ) from e
+                prepared_key = alg_obj.prepare_key(jwk_key)
+            else:
+                prepared_key = alg_obj.prepare_key(key)
 
         key_length_msg = alg_obj.check_key_length(prepared_key)
         if key_length_msg:

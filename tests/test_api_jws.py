@@ -1316,3 +1316,134 @@ class TestJWS:
             jwt.PyJWK.from_dict(
                 {"kty": "oct", "k": "", "kid": "active", "alg": "HS256"}
             )
+
+    @crypto_required
+    def test_decodes_detached_payload_with_ec_jwk_dict(
+        self, jws: PyJWS, payload: bytes
+    ) -> None:
+        with open(key_path("jwk_ec_key_P-256.json")) as f:
+            priv_jwk = PyJWK.from_dict(json.load(f))
+        with open(key_path("jwk_ec_pub_P-256.json")) as f:
+            pub_jwk_dict = json.load(f)
+
+        token = jws.encode(
+            payload,
+            priv_jwk,
+            algorithm="ES256",
+            headers={"jwk": pub_jwk_dict},
+            is_payload_detached=True,
+        )
+        header_jwk = jws.get_unverified_header(token)["jwk"]
+
+        decoded = jws.decode(
+            token,
+            header_jwk,
+            algorithms=["ES256"],
+            options={"verify_signature": True},
+            detached_payload=payload,
+        )
+        assert decoded == payload
+
+        with pytest.raises(InvalidSignatureError):
+            jws.decode(
+                token,
+                header_jwk,
+                algorithms=["ES256"],
+                detached_payload=b"tampered payload",
+            )
+
+    @crypto_required
+    def test_decodes_with_asymmetric_jwk_dicts(
+        self, jws: PyJWS, payload: bytes
+    ) -> None:
+        with open(key_path("jwk_rsa_key.json")) as f:
+            rsa_priv = PyJWK.from_dict(json.load(f))
+        with open(key_path("jwk_rsa_pub.json")) as f:
+            rsa_pub_dict = json.load(f)
+
+        for alg in ("RS256", "PS256"):
+            token = jws.encode(payload, rsa_priv, algorithm=alg)
+            assert jws.decode(token, rsa_pub_dict, algorithms=[alg]) == payload
+
+        with open(key_path("jwk_okp_key_Ed25519.json")) as f:
+            okp_priv = PyJWK.from_dict(json.load(f))
+        with open(key_path("jwk_okp_pub_Ed25519.json")) as f:
+            okp_pub_dict = json.load(f)
+
+        token = jws.encode(payload, okp_priv, algorithm="EdDSA")
+        assert jws.decode(token, okp_pub_dict, algorithms=["EdDSA"]) == payload
+
+    def test_decodes_with_hmac_jwk_dict(self, jws: PyJWS, payload: bytes) -> None:
+        with open(key_path("jwk_hmac.json")) as f:
+            hmac_jwk_dict = json.load(f)
+
+        token = jws.encode(payload, PyJWK.from_dict(hmac_jwk_dict), algorithm="HS256")
+        assert jws.decode(token, hmac_jwk_dict, algorithms=["HS256"]) == payload
+
+    def test_decodes_with_jwk_dict_requires_algorithms(
+        self, jws: PyJWS, payload: bytes
+    ) -> None:
+        with open(key_path("jwk_hmac.json")) as f:
+            hmac_jwk_dict = json.load(f)
+
+        token = jws.encode(payload, PyJWK.from_dict(hmac_jwk_dict), algorithm="HS256")
+        with pytest.raises(DecodeError, match="algorithms"):
+            jws.decode(token, hmac_jwk_dict)
+
+    def test_decodes_with_jwk_dict_rejects_mismatched_jwk_alg(
+        self, jws: PyJWS, payload: bytes
+    ) -> None:
+        jwk_dict = {
+            "kty": "oct",
+            "alg": "HS512",
+            "k": "c2VjcmV0",  # "secret"
+        }
+        token = jws.encode(payload, "secret", algorithm="HS256")
+
+        with pytest.raises(
+            InvalidAlgorithmError, match="does not match the key's algorithm"
+        ):
+            jws.decode(token, jwk_dict, algorithms=["HS256", "HS512"])
+
+    @crypto_required
+    def test_decodes_with_jwk_dict_rejects_mismatched_ec_curve(
+        self, jws: PyJWS, payload: bytes
+    ) -> None:
+        with open(key_path("jwk_ec_key_P-256.json")) as f:
+            priv_jwk = PyJWK.from_dict(json.load(f))
+        with open(key_path("jwk_ec_pub_secp256k1.json")) as f:
+            wrong_curve_dict = json.load(f)
+
+        token = jws.encode(payload, priv_jwk, algorithm="ES256")
+        with pytest.raises(InvalidKeyError, match="does not match the expected curve"):
+            jws.decode(token, wrong_curve_dict, algorithms=["ES256"])
+
+    @crypto_required
+    def test_decodes_with_jwk_dict_rejects_kty_algorithm_confusion(
+        self, jws: PyJWS, payload: bytes
+    ) -> None:
+        with open(key_path("jwk_ec_pub_P-256.json")) as f:
+            ec_pub_dict = json.load(f)
+
+        token = jws.encode(payload, "secret", algorithm="HS256")
+        with pytest.raises(InvalidKeyError, match="Not an HMAC key"):
+            jws.decode(token, ec_pub_dict, algorithms=["HS256"])
+
+    def test_decodes_with_malformed_jwk_dict_raises_invalid_key_error(
+        self, jws: PyJWS, payload: bytes
+    ) -> None:
+        token = jws.encode(payload, "secret", algorithm="HS256")
+
+        with pytest.raises(InvalidKeyError, match="Unable to construct key from JWK"):
+            jws.decode(token, {"kty": "oct"}, algorithms=["HS256"])
+
+        with pytest.raises(InvalidKeyError, match="Unable to construct key from JWK"):
+            jws.decode(token, {"kty": "oct", "k": 123}, algorithms=["HS256"])
+
+        none_token = jws.encode(payload, "", algorithm="none")
+        with pytest.raises(InvalidKeyError, match="Unable to construct key from JWK"):
+            jws.decode(
+                none_token,
+                {"kty": "oct", "k": "c2VjcmV0"},
+                algorithms=["none"],
+            )

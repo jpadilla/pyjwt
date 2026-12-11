@@ -13,6 +13,9 @@ Fixed
 - Raise ``InvalidKeyError`` instead of ``UnsupportedAlgorithm`` when an EC
   key uses a curve the cryptography backend doesn't support, and skip the
   P-192 tests on such backends (`#1153 <https://github.com/jpadilla/pyjwt/issues/1153>`__).
+- Accept JWK dictionaries as verification keys in ``PyJWS.decode()`` /
+  ``PyJWS.decode_complete()`` and ``jwt.decode()`` / ``jwt.decode_complete()``
+  (`#851 <https://github.com/jpadilla/pyjwt/issues/851>`__).
 
 Changed
 ~~~~~~~
