@@ -91,8 +91,12 @@ try:
         # Python 3.9 and lower
         from typing_extensions import TypeAlias
 
-    # ML-DSA (post-quantum, FIPS 204)
+    # ML-DSA (post-quantum, FIPS 204). Whether it works depends on the backend
+    # cryptography was built against, not just on its version, so the
+    # algorithms are only registered when the backend supports them.
     try:
+        # Raises ImportError on cryptography < 47, which has no mldsa module.
+        from cryptography.hazmat.primitives.asymmetric import mldsa
         from cryptography.hazmat.primitives.asymmetric.mldsa import (
             MLDSA44PrivateKey,
             MLDSA44PublicKey,
@@ -102,13 +106,15 @@ try:
             MLDSA87PublicKey,
         )
 
-        # Whether ML-DSA works depends on the backend cryptography was built
-        # against (OpenSSL >= 3.5 with cryptography >= 48, or AWS-LC/BoringSSL
-        # with cryptography >= 47), not just on the cryptography version: the module imports fine on
-        # unsupported builds, then raises UnsupportedAlgorithm on first use.
-        # Probe the backend once so the algorithms are only registered when
-        # they actually work.
-        MLDSA44PrivateKey.from_seed_bytes(bytes(32))
+        # cryptography >= 52 has a public check: use it if it's there.
+        if hasattr(mldsa, "is_supported"):
+            if not mldsa.is_supported():
+                raise UnsupportedAlgorithm("ML-DSA is not supported by this backend")
+        else:
+            # Older versions have no public check. On a backend without
+            # ML-DSA (e.g. OpenSSL < 3.5) the module imports fine and building
+            # a key raises UnsupportedAlgorithm.
+            MLDSA44PrivateKey.from_seed_bytes(bytes(32))
 
         AllowedMLDSAPrivateKeys: TypeAlias = Union[
             MLDSA44PrivateKey, MLDSA65PrivateKey, MLDSA87PrivateKey

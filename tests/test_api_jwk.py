@@ -424,12 +424,17 @@ class TestPyJWKSet:
             PyJWK(mldsa_key)
 
     @mldsa_required
-    def test_mldsa_disabled_when_backend_lacks_mldsa(self) -> None:
+    @pytest.mark.parametrize("detection", ("is_supported", "probe"))
+    def test_mldsa_disabled_when_backend_lacks_mldsa(self, detection: str) -> None:
         # cryptography >= 48 built against OpenSSL < 3.5 imports the mldsa
         # module fine but raises UnsupportedAlgorithm on first use. jwt must
         # detect this at import time, leave ML-DSA unregistered, and still
         # load the other keys of a JWKS that also holds an ML-DSA key. Runs in
         # a subprocess because the detection happens when jwt is imported.
+        #
+        # "is_supported" simulates cryptography >= 52, which reports support
+        # through mldsa.is_supported(). "probe" simulates older versions,
+        # where jwt falls back to building a key.
         script = textwrap.dedent(
             """
             import json, sys
@@ -437,15 +442,23 @@ class TestPyJWKSet:
             from cryptography.exceptions import UnsupportedAlgorithm
             from cryptography.hazmat.primitives.asymmetric import mldsa
 
-            def unsupported(*args, **kwargs):
-                raise UnsupportedAlgorithm("ML-DSA is not supported by this backend")
+            detection, rsa_path, mldsa_path = sys.argv[1:4]
 
-            for cls in (
-                mldsa.MLDSA44PrivateKey,
-                mldsa.MLDSA65PrivateKey,
-                mldsa.MLDSA87PrivateKey,
-            ):
-                cls.from_seed_bytes = classmethod(unsupported)
+            if detection == "is_supported":
+                mldsa.is_supported = lambda: False
+            else:
+                if hasattr(mldsa, "is_supported"):
+                    del mldsa.is_supported
+
+                def unsupported(*args, **kwargs):
+                    raise UnsupportedAlgorithm("ML-DSA is not supported")
+
+                for cls in (
+                    mldsa.MLDSA44PrivateKey,
+                    mldsa.MLDSA65PrivateKey,
+                    mldsa.MLDSA87PrivateKey,
+                ):
+                    cls.from_seed_bytes = classmethod(unsupported)
 
             import jwt
             from jwt.algorithms import get_default_algorithms, has_mldsa
@@ -454,7 +467,6 @@ class TestPyJWKSet:
             assert has_mldsa is False
             assert not any(a.startswith("ML-DSA") for a in get_default_algorithms())
 
-            rsa_path, mldsa_path = sys.argv[1:3]
             with open(rsa_path) as f:
                 rsa_key = json.load(f)
             with open(mldsa_path) as f:
@@ -483,11 +495,40 @@ class TestPyJWKSet:
                 sys.executable,
                 "-c",
                 script,
+                detection,
                 key_path("jwk_rsa_pub.json"),
                 key_path("jwk_akp_key_ML-DSA-44.json"),
             ],
             capture_output=True,
             text=True,
+        )
+        assert result.returncode == 0, result.stderr
+
+    @mldsa_required
+    def test_mldsa_enabled_by_is_supported_without_probing(self) -> None:
+        # When cryptography has mldsa.is_supported() (>= 52), jwt relies on it
+        # and doesn't build a test key. Building one is made to fail here, so
+        # ML-DSA can only end up enabled if is_supported() decided it. Runs in
+        # a subprocess because the detection happens when jwt is imported.
+        script = textwrap.dedent(
+            """
+            from cryptography.exceptions import UnsupportedAlgorithm
+            from cryptography.hazmat.primitives.asymmetric import mldsa
+
+            def unsupported(*args, **kwargs):
+                raise UnsupportedAlgorithm("ML-DSA is not supported")
+
+            mldsa.is_supported = lambda: True
+            mldsa.MLDSA44PrivateKey.from_seed_bytes = classmethod(unsupported)
+
+            from jwt.algorithms import get_default_algorithms, has_mldsa
+
+            assert has_mldsa is True
+            assert "ML-DSA-44" in get_default_algorithms()
+            """
+        )
+        result = subprocess.run(
+            [sys.executable, "-c", script], capture_output=True, text=True
         )
         assert result.returncode == 0, result.stderr
 
