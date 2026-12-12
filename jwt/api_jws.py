@@ -426,14 +426,13 @@ class PyJWS:
                     f"Token algorithm {alg!r} does not match the key's "
                     f"algorithm {key.algorithm_name!r}"
                 )
-            alg_obj = key.Algorithm
-            prepared_key = alg_obj.prepare_key(key.key)
-        else:
-            try:
-                alg_obj = self.get_algorithm_by_name(alg)
-            except NotImplementedError as e:
-                raise InvalidAlgorithmError("Algorithm not supported") from e
-            prepared_key = alg_obj.prepare_key(key)
+            key = key.key
+
+        try:
+            alg_obj = self.get_algorithm_by_name(alg)
+        except NotImplementedError as e:
+            raise InvalidAlgorithmError("Algorithm not supported") from e
+        prepared_key = alg_obj.prepare_key(key)
 
         key_length_msg = alg_obj.check_key_length(prepared_key)
         if key_length_msg:
