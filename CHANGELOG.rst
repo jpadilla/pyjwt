@@ -13,6 +13,11 @@ Fixed
 - Raise ``InvalidKeyError`` instead of ``UnsupportedAlgorithm`` when an EC
   key uses a curve the cryptography backend doesn't support, and skip the
   P-192 tests on such backends (`#1153 <https://github.com/jpadilla/pyjwt/issues/1153>`__).
+- Reject a token whose protected header or claims set is not UTF-8 encoded,
+  as required by RFC 7515 §5.2 and RFC 7519 §7.2. ``json.loads()`` sniffs
+  the encoding of a ``bytes`` argument, so UTF-16 and UTF-32 segments had
+  been accepted since
+  `#542 <https://github.com/jpadilla/pyjwt/pull/542>`__.
 
 Changed
 ~~~~~~~
