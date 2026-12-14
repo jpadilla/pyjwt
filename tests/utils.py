@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 import pytest
 
 from jwt.algorithms import has_crypto
+from jwt.utils import to_base64url_uint
 
 
 def utc_timestamp() -> int:
@@ -13,6 +14,16 @@ def utc_timestamp() -> int:
 
 def key_path(key_name: str) -> str:
     return os.path.join(os.path.dirname(os.path.realpath(__file__)), "keys", key_name)
+
+
+def rsa_private_jwk(n: int, e: int, d: int) -> dict[str, str]:
+    """Build an RSA private JWK that has only the n, e and d members."""
+    return {
+        "kty": "RSA",
+        "n": to_base64url_uint(n).decode(),
+        "e": to_base64url_uint(e).decode(),
+        "d": to_base64url_uint(d).decode(),
+    }
 
 
 no_crypto_required = pytest.mark.skipif(

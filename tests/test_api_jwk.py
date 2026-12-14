@@ -19,7 +19,7 @@ from jwt.exceptions import (
 
 from jwt.utils import base64url_encode
 
-from .utils import crypto_required, key_path, no_crypto_required
+from .utils import crypto_required, key_path, no_crypto_required, rsa_private_jwk
 
 if has_crypto:
     from jwt.algorithms import ECAlgorithm, OKPAlgorithm, RSAAlgorithm
@@ -91,6 +91,19 @@ class TestPyJWK:
         assert isinstance(jwk.Algorithm, RSAAlgorithm)
         assert jwk.Algorithm.hash_alg == RSAAlgorithm.SHA256
         assert jwk.algorithm_name == "RS256"
+
+    @crypto_required
+    @pytest.mark.parametrize("algorithm", (None, "PS256"))
+    def test_should_reject_rsa_private_key_without_crt_values(
+        self, algorithm: str | None
+    ) -> None:
+        with open(key_path("jwk_rsa_key.json")) as keyfile:
+            keydata = json.loads(keyfile.read())
+        for parameter in ("p", "q", "dp", "dq", "qi"):
+            del keydata[parameter]
+
+        with pytest.raises(InvalidKeyError, match="must include p, q, dp, dq and qi"):
+            PyJWK(keydata, algorithm)
 
     @crypto_required
     def test_should_load_key_ec_p256_from_dict(self) -> None:
@@ -248,6 +261,49 @@ class TestPyJWKSet:
 
         assert len(jwk_set.keys) == 1
         assert jwk_set.keys[0].key_type == "RSA"
+
+    @crypto_required
+    def test_should_skip_rsa_private_key_without_crt_values_and_load_remaining_keys(
+        self,
+    ) -> None:
+        with open(key_path("jwk_rsa_key.json")) as keyfile:
+            stripped_key = json.loads(keyfile.read())
+        stripped_key["kid"] = "without-crt-values"
+        for parameter in ("p", "q", "dp", "dq", "qi"):
+            del stripped_key[parameter]
+
+        # n is prime, so p and q could only be searched for, never found
+        n = 2**2203 - 1
+        crafted_key = {
+            **rsa_private_jwk(n, 65537, pow(65537, -1, n - 1)),
+            "kid": "unfactorable",
+        }
+
+        with open(key_path("jwk_rsa_pub.json")) as keyfile:
+            valid_key = json.loads(keyfile.read())
+
+        jwk_set = PyJWKSet.from_dict({"keys": [stripped_key, crafted_key, valid_key]})
+
+        assert len(jwk_set.keys) == 1
+        assert jwk_set.keys[0].key_id == valid_key["kid"]
+
+    @crypto_required
+    @pytest.mark.parametrize("parameter", ("p", "q", "dp", "dq", "qi"))
+    def test_should_skip_rsa_private_key_missing_one_crt_value(
+        self, parameter: str
+    ) -> None:
+        with open(key_path("jwk_rsa_key.json")) as keyfile:
+            partial_key = json.loads(keyfile.read())
+        partial_key["kid"] = f"without-{parameter}"
+        del partial_key[parameter]
+
+        with open(key_path("jwk_rsa_pub.json")) as keyfile:
+            valid_key = json.loads(keyfile.read())
+
+        jwk_set = PyJWKSet.from_dict({"keys": [partial_key, valid_key]})
+
+        assert len(jwk_set.keys) == 1
+        assert jwk_set.keys[0].key_id == valid_key["kid"]
 
     @crypto_required
     def test_should_load_keys_from_jwk_data_dict(self) -> None:

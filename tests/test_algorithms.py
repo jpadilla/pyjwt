@@ -10,7 +10,7 @@ from jwt.exceptions import InvalidKeyError
 from jwt.utils import base64url_decode
 
 from .keys import load_ec_pub_key_p_521, load_hmac_key, load_rsa_pub_key
-from .utils import crypto_required, key_path, p192_required
+from .utils import crypto_required, key_path, p192_required, rsa_private_jwk
 
 if has_crypto:
     from cryptography import x509
@@ -850,28 +850,53 @@ class TestAlgorithms:
                 algo.from_jwk(json.dumps(keydata))
 
     @crypto_required
-    def test_rsa_jwk_private_key_can_recover_prime_factors(self) -> None:
+    def test_rsa_jwk_private_key_without_crt_values_is_invalid(self) -> None:
         algo = RSAAlgorithm(RSAAlgorithm.SHA256)
 
         with open(key_path("jwk_rsa_key.json")) as keyfile:
-            keybytes = keyfile.read()
-            control_key = cast(RSAPrivateKey, algo.from_jwk(keybytes)).private_numbers()
+            keydata = json.loads(keyfile.read())
+        for parameter in ("p", "q", "dp", "dq", "qi"):
+            del keydata[parameter]
 
-            keydata = json.loads(keybytes)
-            delete_these = ["p", "q", "dp", "dq", "qi"]
-            for field in delete_these:
-                del keydata[field]
+        with pytest.raises(InvalidKeyError, match="must include p, q, dp, dq and qi"):
+            algo.from_jwk(json.dumps(keydata))
 
-            parsed_key = cast(
-                RSAPrivateKey, algo.from_jwk(json.dumps(keydata))
-            ).private_numbers()
+    @crypto_required
+    @pytest.mark.parametrize("parameter", ("p", "q", "dp", "dq", "qi"))
+    def test_rsa_jwk_private_key_missing_one_crt_value_is_invalid(
+        self, parameter: str
+    ) -> None:
+        algo = RSAAlgorithm(RSAAlgorithm.SHA256)
 
-        assert control_key.d == parsed_key.d
-        assert control_key.p == parsed_key.p
-        assert control_key.q == parsed_key.q
-        assert control_key.dmp1 == parsed_key.dmp1
-        assert control_key.dmq1 == parsed_key.dmq1
-        assert control_key.iqmp == parsed_key.iqmp
+        with open(key_path("jwk_rsa_key.json")) as keyfile:
+            keydata = json.loads(keyfile.read())
+        del keydata[parameter]
+
+        with pytest.raises(InvalidKeyError, match="must include p, q, dp, dq and qi"):
+            algo.from_jwk(json.dumps(keydata))
+
+    @crypto_required
+    @pytest.mark.parametrize(
+        ("n", "e", "lambda_n"),
+        [
+            pytest.param(2**2203 - 1, 65537, 2**2203 - 2, id="prime"),
+            pytest.param(
+                (2**1279 - 1) ** 2,
+                65537,
+                (2**1279 - 1) * (2**1279 - 2),
+                id="prime-squared",
+            ),
+        ],
+    )
+    def test_rsa_jwk_private_key_without_crt_values_is_rejected_before_factoring(
+        self, n: int, e: int, lambda_n: int
+    ) -> None:
+        # e * d == 1 (mod lambda(n)), but n has no two distinct prime factors,
+        # so p and q could only be searched for, never found.
+        algo = RSAAlgorithm(RSAAlgorithm.SHA256)
+
+        with pytest.raises(InvalidKeyError, match="must include p, q, dp, dq and qi"):
+            algo.from_jwk(rsa_private_jwk(n, e, pow(e, -1, lambda_n)))
 
     @crypto_required
     def test_rsa_jwk_private_key_with_missing_required_values_is_invalid(self) -> None:

@@ -63,10 +63,6 @@ try:
         RSAPrivateNumbers,
         RSAPublicKey,
         RSAPublicNumbers,
-        rsa_crt_dmp1,
-        rsa_crt_dmq1,
-        rsa_crt_iqmp,
-        rsa_recover_prime_factors,
     )
     from cryptography.hazmat.primitives.serialization import (
         Encoding,
@@ -671,45 +667,26 @@ if has_crypto:
                         "Unsupported RSA private key: > 2 primes not supported"
                     )
 
-                other_props = ["p", "q", "dp", "dq", "qi"]
-                props_found = [prop in obj for prop in other_props]
-                any_props_found = any(props_found)
-
-                if any_props_found and not all(props_found):
+                # RFC 7518 section 6.3.2 lets a private key omit these, but
+                # recovering p and q from n, e and d costs an amount of work
+                # the key itself controls.
+                if not all(prop in obj for prop in ("p", "q", "dp", "dq", "qi")):
                     raise InvalidKeyError(
-                        "RSA key must include all parameters if any are present besides d"
+                        "RSA private key must include p, q, dp, dq and qi"
                     ) from None
 
-                public_numbers = RSAPublicNumbers(
-                    from_base64url_uint(obj["e"]),
-                    from_base64url_uint(obj["n"]),
+                numbers = RSAPrivateNumbers(
+                    d=from_base64url_uint(obj["d"]),
+                    p=from_base64url_uint(obj["p"]),
+                    q=from_base64url_uint(obj["q"]),
+                    dmp1=from_base64url_uint(obj["dp"]),
+                    dmq1=from_base64url_uint(obj["dq"]),
+                    iqmp=from_base64url_uint(obj["qi"]),
+                    public_numbers=RSAPublicNumbers(
+                        from_base64url_uint(obj["e"]),
+                        from_base64url_uint(obj["n"]),
+                    ),
                 )
-
-                if any_props_found:
-                    numbers = RSAPrivateNumbers(
-                        d=from_base64url_uint(obj["d"]),
-                        p=from_base64url_uint(obj["p"]),
-                        q=from_base64url_uint(obj["q"]),
-                        dmp1=from_base64url_uint(obj["dp"]),
-                        dmq1=from_base64url_uint(obj["dq"]),
-                        iqmp=from_base64url_uint(obj["qi"]),
-                        public_numbers=public_numbers,
-                    )
-                else:
-                    d = from_base64url_uint(obj["d"])
-                    p, q = rsa_recover_prime_factors(
-                        public_numbers.n, d, public_numbers.e
-                    )
-
-                    numbers = RSAPrivateNumbers(
-                        d=d,
-                        p=p,
-                        q=q,
-                        dmp1=rsa_crt_dmp1(d, p),
-                        dmq1=rsa_crt_dmq1(d, q),
-                        iqmp=rsa_crt_iqmp(p, q),
-                        public_numbers=public_numbers,
-                    )
 
                 return numbers.private_key()
             elif "n" in obj and "e" in obj:

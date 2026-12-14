@@ -85,6 +85,23 @@ Fixed
 Changed
 ~~~~~~~
 
+- RSA private JWKs must now include ``p``, ``q``, ``dp``, ``dq`` and ``qi``.
+  ``RSAAlgorithm.from_jwk`` used to accept a private JWK with only ``n``,
+  ``e`` and ``d`` and search for ``p`` and ``q``, a search whose run time the
+  key could make arbitrarily long. Such keys, and keys with only some of these
+  members, are now rejected with ``InvalidKeyError`` before any arithmetic
+  (``from_jwk`` previously raised ``ValueError`` for some of them). ``PyJWK``
+  raises the same error, while ``PyJWKSet`` and ``PyJWKClient`` skip the key
+  and raise ``PyJWKSetError`` only if no usable key is left. To keep using a
+  key you trust, recover its factors with cryptography's
+  ``rsa_recover_prime_factors``, compute the rest with ``rsa_crt_dmp1``,
+  ``rsa_crt_dmq1`` and ``rsa_crt_iqmp``, build the key with
+  ``RSAPrivateNumbers(...).private_key()`` and export it with
+  ``RSAAlgorithm.to_jwk``. ``to_jwk`` does not copy ``kid``, ``alg`` or
+  ``use``, so add them back, or a ``PS256`` key will load as ``RS256``.
+  ``jwt.algorithms`` no longer imports ``rsa_recover_prime_factors``,
+  ``rsa_crt_dmp1``, ``rsa_crt_dmq1`` or ``rsa_crt_iqmp``; import them from
+  ``cryptography.hazmat.primitives.asymmetric.rsa``.
 - Add public ``jwt.decode`` regression coverage for AWS ALB-style padded
   ES256 tokens, including rejection of tampered payloads and signatures,
   in `#1211 <https://github.com/jpadilla/pyjwt/pull/1211>`__.
