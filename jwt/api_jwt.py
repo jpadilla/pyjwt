@@ -295,7 +295,9 @@ class PyJWT:
         payloads.
         """
         try:
-            payload: dict[str, Any] = json.loads(decoded["payload"])
+            # RFC 7519 §7.2 step 4 requires the claims set to be UTF-8 encoded,
+            # for the same reason the protected header is in PyJWS._load.
+            payload: dict[str, Any] = json.loads(decoded["payload"].decode("utf-8"))
         except (ValueError, RecursionError) as e:
             raise DecodeError(f"Invalid payload string: {e}") from e
         if not isinstance(payload, dict):

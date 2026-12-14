@@ -631,6 +631,25 @@ class TestJWS:
 
         assert "Invalid header" in str(exc.value)
 
+    @pytest.mark.parametrize(
+        "token",
+        [
+            # {"alg":"HS256","typ":"JWT"} as UTF-16, signed with "secret"
+            "__57ACIAYQBsAGcAIgA6ACIASABTADIANQA2ACIALAAiAHQAeQBwACIAOgAiAEoAVwBUACIAfQA"
+            ".eyJoZWxsbyI6IndvcmxkIn0"
+            ".5uDobpZhIUc-CgMLQtGQGsoSevwMRzM2S_-gDleBBYY",
+            # the same header as UTF-32
+            "__4AAHsAAAAiAAAAYQAAAGwAAABnAAAAIgAAADoAAAAiAAAASAAAAFMAAAAyAAAANQAAADYAAAAiAAAALAAAACIAAAB0AAAAeQAAAHAAAAAiAAAAOgAAACIAAABKAAAAVwAAAFQAAAAiAAAAfQAAAA"
+            ".eyJoZWxsbyI6IndvcmxkIn0"
+            ".lVnKicSf0lvNVMY_9BpUfKw5I7il1VSwByPHriFSKVg",
+        ],
+    )
+    def test_decode_rejects_non_utf8_header(self, jws: PyJWS, token: str) -> None:
+        with pytest.raises(DecodeError) as exc:
+            jws.decode(token, "secret", algorithms=["HS256"])
+
+        assert "Invalid header string" in str(exc.value)
+
     def test_decode_deeply_nested_header_throws_decode_error(self, jws: PyJWS) -> None:
         nested_header = b"[" * 1000 + b"]" * 1000
         example_jws = ".".join(
