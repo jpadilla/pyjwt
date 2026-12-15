@@ -996,6 +996,25 @@ class TestJWT:
         assert len(deprecation_warnings) == 1
         assert "foo" in str(deprecation_warnings[0].message)
 
+    def test_decode_warns_on_unsupported_option(
+        self, jwt: PyJWT, payload: dict[str, object]
+    ) -> None:
+        secret = "a" * 32
+        jwt_message = jwt.encode(payload, secret)
+
+        with pytest.warns(UserWarning, match="required"):
+            decoded = jwt.decode(
+                jwt_message,
+                secret,
+                algorithms=["HS256"],
+                options={"required": ["exp"]},  # type: ignore[arg-type]
+            )
+        assert decoded == payload
+
+    def test_constructor_warns_on_unsupported_option(self) -> None:
+        with pytest.warns(UserWarning, match="required"):
+            PyJWT(options={"required": ["exp"]})  # type: ignore[arg-type]
+
     def test_decode_strict_aud_forbids_list_audience(
         self, jwt: PyJWT, payload: dict[str, object]
     ) -> None:
