@@ -1,4 +1,6 @@
 import base64
+import hashlib
+import hmac
 import json
 import time
 from calendar import timegm
@@ -181,6 +183,50 @@ class TestJWT:
             jwt.decode(example_jwt, example_secret, algorithms=["HS256"])
 
         assert "Invalid payload string" in str(exc.value)
+
+    def test_decode_rejects_duplicate_json_member_names(self, jwt: PyJWT) -> None:
+        secret = "secretsecretsecretsecretsecret12"
+
+        def b64(data: bytes) -> bytes:
+            return base64.urlsafe_b64encode(data).rstrip(b"=")
+
+        def token(header: bytes, payload: bytes) -> str:
+            signing_input = b64(header) + b"." + b64(payload)
+            signature = b64(
+                hmac.new(secret.encode(), signing_input, hashlib.sha256).digest()
+            )
+            return (signing_input + b"." + signature).decode()
+
+        header = b'{"alg":"HS256","typ":"JWT"}'
+        duplicate_cases = [
+            # Duplicate claim names in the payload.
+            token(
+                header,
+                b'{"sub":"alice","admin":false,"sub":"mallory","admin":true}',
+            ),
+            # Duplicate names nested inside a claim value.
+            token(header, b'{"ctx":{"role":"user","role":"admin"}}'),
+            # Duplicate after unicode unescaping.
+            token(header, b'{"sub":"alice","su\\u0062":"mallory"}'),
+            # Duplicate header parameter names.
+            token(
+                b'{"alg":"HS256","kid":"key-a","kid":"key-b","typ":"JWT"}',
+                b'{"sub":"alice"}',
+            ),
+        ]
+        for example_jwt in duplicate_cases:
+            with pytest.raises(DecodeError, match="Duplicate JSON member name"):
+                jwt.decode(example_jwt, secret, algorithms=["HS256"])
+
+        with pytest.raises(DecodeError, match="Duplicate JSON member name"):
+            pyjwt.get_unverified_header(duplicate_cases[-1])
+
+        # A token without duplicates still decodes.
+        clean = token(header, b'{"sub":"alice","admin":false}')
+        assert jwt.decode(clean, secret, algorithms=["HS256"]) == {
+            "sub": "alice",
+            "admin": False,
+        }
 
     def test_decode_payload_recursion_error_throws_decode_error(self) -> None:
         token = "eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.e30."
