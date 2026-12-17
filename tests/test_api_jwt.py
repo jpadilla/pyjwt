@@ -597,6 +597,30 @@ class TestJWT:
         with pytest.raises(ImmatureSignatureError):
             jwt.decode(jwt_message, secret, leeway=1, algorithms=["HS256"])
 
+    def test_decode_keeps_fractional_time_claims(self, jwt: PyJWT) -> None:
+        # NumericDate values may be non-integers (RFC 7519, section 2).
+        # They must not be truncated to whole seconds before comparison.
+        secret = "secret"
+        now = 1_700_000_000.75
+        # Each claim is 0.15s in the future.
+        exp_jwt = jwt.encode({"exp": now + 0.15}, secret)
+        nbf_jwt = jwt.encode({"nbf": now + 0.15}, secret)
+        iat_jwt = jwt.encode({"iat": now + 0.15}, secret)
+
+        with mock.patch("jwt.api_jwt.datetime") as mock_datetime:
+            mock_datetime.now.return_value = datetime.fromtimestamp(
+                now, tz=timezone.utc
+            )
+
+            # The token has not expired yet.
+            jwt.decode(exp_jwt, secret, algorithms=["HS256"])
+
+            # The token is not valid yet.
+            with pytest.raises(ImmatureSignatureError):
+                jwt.decode(nbf_jwt, secret, algorithms=["HS256"])
+            with pytest.raises(ImmatureSignatureError):
+                jwt.decode(iat_jwt, secret, algorithms=["HS256"])
+
     def test_check_audience_when_valid(self, jwt: PyJWT) -> None:
         payload = {"some": "payload", "aud": "urn:me"}
         token = jwt.encode(payload, "secret")
