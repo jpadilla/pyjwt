@@ -7,7 +7,7 @@ import ssl
 import threading
 import time
 from collections.abc import Iterator
-from typing import Any, Optional
+from typing import Any, Optional, Union
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest import mock
 from urllib.error import HTTPError, URLError
@@ -59,6 +59,10 @@ RESPONSE_DATA_NO_MATCHING_KID = {
         }
     ]
 }
+
+
+def matching_key_with_kid(kid: str) -> dict[str, Any]:
+    return {**RESPONSE_DATA_WITH_MATCHING_KID["keys"][0], "kid": kid}
 
 
 @contextlib.contextmanager
@@ -452,6 +456,324 @@ class TestPyJWKClient:
 
         assert dropped not in first
         assert second == first
+
+    @pytest.mark.parametrize("cache_keys", [False, True])
+    @pytest.mark.parametrize(
+        ("rejection", "error"),
+        [
+            ("filters out every key", PyJWKSetError),
+            ("raises", PyJWKClientError),
+            ("returns a non-object", PyJWKClientError),
+        ],
+    )
+    def test_fetch_data_override_rejection_is_not_undone_by_the_cache(
+        self, rejection: str, error: type[Exception], cache_keys: bool
+    ) -> None:
+        # When a `fetch_data()` override raises, or returns something that
+        # isn't a usable key set, the lookup fails. The payload the override
+        # received from the endpoint must not be cached either, or the next
+        # lookup is served the key the override refused.
+        url = "https://dev-87evx9ru.auth0.com/.well-known/jwks.json"
+        kid = "NEE1QURBOTM4MzI5RkFDNTYxOTU1MDg2ODgwQ0UzMTk1QjYyRkRFQw"
+
+        class RejectingClient(PyJWKClient):
+            def fetch_data(self) -> Any:
+                data = super().fetch_data()
+                if rejection == "filters out every key":
+                    return {"keys": [k for k in data["keys"] if k["kid"] != kid]}
+                if rejection == "raises":
+                    raise PyJWKClientError("Refusing the fetched key set")
+                return [data]
+
+        jwks_client = RejectingClient(url, cache_keys=cache_keys)
+        for _ in range(2):
+            with mocked_success_response(RESPONSE_DATA_WITH_MATCHING_KID) as call:
+                with pytest.raises(error):
+                    jwks_client.get_signing_key(kid)
+            # Every lookup goes back through the override.
+            assert call.call_count == 1
+
+        assert jwks_client.jwk_set_cache is not None
+        assert jwks_client.jwk_set_cache.get() is None
+
+    def test_fetch_data_override_rejecting_a_refresh_keeps_the_cached_set(
+        self,
+    ) -> None:
+        # A lookup for a `kid` that isn't cached forces a refresh. When the
+        # `fetch_data()` override rejects what the refresh fetched, the key
+        # set cached before it stays: later lookups are neither served the
+        # rejected payload nor left with an empty cache.
+        url = "https://dev-87evx9ru.auth0.com/.well-known/jwks.json"
+        kid = "NEE1QURBOTM4MzI5RkFDNTYxOTU1MDg2ODgwQ0UzMTk1QjYyRkRFQw"
+        excluded = "EXCLUDED-KEY-KID"
+
+        class FilteringClient(PyJWKClient):
+            def fetch_data(self) -> Any:
+                data = super().fetch_data()
+                return {"keys": [k for k in data["keys"] if k["kid"] != excluded]}
+
+        jwks_client = FilteringClient(url, cooldown_duration=0)
+        with mocked_success_response(RESPONSE_DATA_WITH_MATCHING_KID):
+            cached = jwks_client.get_jwk_set()
+
+        # The endpoint now publishes only the excluded key, so the filtered
+        # refresh is empty.
+        only_excluded = {"keys": [matching_key_with_kid(excluded)]}
+        for _ in range(2):
+            with mocked_success_response(only_excluded) as call:
+                with pytest.raises(PyJWKSetError):
+                    jwks_client.get_signing_key(excluded)
+            assert call.call_count == 1
+
+        assert jwks_client.jwk_set_cache is not None
+        assert jwks_client.jwk_set_cache.get() is cached
+        with mocked_success_response(RESPONSE_DATA_WITH_MATCHING_KID) as call:
+            assert jwks_client.get_signing_key(kid).key_id == kid
+        assert call.call_count == 0
+
+    def test_fetch_data_override_payload_is_not_cached_while_it_runs(self) -> None:
+        # While a `fetch_data()` override is still running, the cache keeps
+        # what it held before the fetch, not the unfiltered payload the
+        # override is about to filter.
+        url = "https://dev-87evx9ru.auth0.com/.well-known/jwks.json"
+        dropped = "SECOND-KEY-KID"
+        two_keys = {
+            "keys": [
+                *RESPONSE_DATA_WITH_MATCHING_KID["keys"],
+                matching_key_with_kid(dropped),
+            ]
+        }
+        seen: list[object] = []
+
+        class FilteringClient(PyJWKClient):
+            def fetch_data(self) -> Any:
+                data = super().fetch_data()
+                assert self.jwk_set_cache is not None
+                seen.append(self.jwk_set_cache.get())
+                return {"keys": [k for k in data["keys"] if k["kid"] != dropped]}
+
+        jwks_client = FilteringClient(url)
+        with mocked_success_response(two_keys):
+            first = jwks_client.get_jwk_set()
+        with mocked_success_response(two_keys):
+            jwks_client.get_jwk_set(refresh=True)
+
+        assert len(seen) == 2
+        assert seen[0] is None
+        assert seen[1] is first
+
+    @pytest.mark.parametrize(
+        "override", ["subclass", "instance attribute", "reentrant property"]
+    )
+    def test_fetch_data_override_filtered_key_is_never_cached(
+        self, override: str
+    ) -> None:
+        # However the filtering `fetch_data` is installed, the key it drops
+        # never reaches the cache, whether the client looks keys up or the
+        # override is called directly. The property resolves to the base
+        # method again while the filter calls it.
+        url = "https://dev-87evx9ru.auth0.com/.well-known/jwks.json"
+        kid = "NEE1QURBOTM4MzI5RkFDNTYxOTU1MDg2ODgwQ0UzMTk1QjYyRkRFQw"
+
+        def without_kid(data: Any) -> dict[str, Any]:
+            return {"keys": [k for k in data["keys"] if k["kid"] != kid]}
+
+        class SubclassClient(PyJWKClient):
+            def fetch_data(self) -> Any:
+                return without_kid(super().fetch_data())
+
+        class PropertyClient(PyJWKClient):
+            filtering = False
+
+            @property
+            def fetch_data(self) -> Any:
+                return super().fetch_data if self.filtering else self.filter_keys
+
+            def filter_keys(self) -> Any:
+                self.filtering = True
+                try:
+                    return without_kid(self.fetch_data())
+                finally:
+                    self.filtering = False
+
+        jwks_client: PyJWKClient
+        if override == "subclass":
+            jwks_client = SubclassClient(url)
+        elif override == "reentrant property":
+            jwks_client = PropertyClient(url)
+        else:
+            jwks_client = PyJWKClient(url)
+            fetch_from_endpoint = jwks_client.fetch_data
+            jwks_client.fetch_data = lambda: without_kid(  # type: ignore[method-assign]
+                fetch_from_endpoint()
+            )
+
+        with mocked_success_response(RESPONSE_DATA_WITH_MATCHING_KID):
+            assert jwks_client.fetch_data() == {"keys": []}
+        assert jwks_client.jwk_set_cache is not None
+        assert jwks_client.jwk_set_cache.get() is None
+
+        for _ in range(2):
+            with mocked_success_response(RESPONSE_DATA_WITH_MATCHING_KID) as call:
+                with pytest.raises(PyJWKSetError):
+                    jwks_client.get_signing_key(kid)
+            assert call.call_count == 1
+        assert jwks_client.jwk_set_cache.get() is None
+
+    def test_fetch_data_override_calling_super_starts_the_refresh_cooldown(
+        self,
+    ) -> None:
+        # A key set fetched through an override's `super().fetch_data()` and
+        # cached by `get_jwk_set()` starts the refresh cooldown like any
+        # other, so a lookup for an unknown `kid` right after it doesn't
+        # refresh the key set.
+        url = "https://dev-87evx9ru.auth0.com/.well-known/jwks.json"
+        kid = "NEE1QURBOTM4MzI5RkFDNTYxOTU1MDg2ODgwQ0UzMTk1QjYyRkRFQw"
+
+        class PassThroughClient(PyJWKClient):
+            def fetch_data(self) -> Any:
+                return super().fetch_data()
+
+        jwks_client = PassThroughClient(url, cooldown_duration=300)
+        with mocked_success_response(RESPONSE_DATA_WITH_MATCHING_KID) as call:
+            assert jwks_client.get_signing_key(kid).key_id == kid
+        assert call.call_count == 1
+
+        with mocked_success_response(RESPONSE_DATA_WITH_MATCHING_KID) as call:
+            with pytest.raises(PyJWKClientError, match="Unable to find"):
+                jwks_client.get_signing_key("UNKNOWN-KID")
+        assert call.call_count == 0
+
+    def test_fetch_data_override_rejection_without_jwk_set_cache(self) -> None:
+        # Without the JWK Set cache, every lookup fetches and runs the
+        # override, so a key set the override refuses is refused every time.
+        url = "https://dev-87evx9ru.auth0.com/.well-known/jwks.json"
+        kid = "NEE1QURBOTM4MzI5RkFDNTYxOTU1MDg2ODgwQ0UzMTk1QjYyRkRFQw"
+
+        class RejectingClient(PyJWKClient):
+            def fetch_data(self) -> Any:
+                super().fetch_data()
+                raise PyJWKClientError("Refusing the fetched key set")
+
+        jwks_client = RejectingClient(url, cache_jwk_set=False)
+        for _ in range(2):
+            with mocked_success_response(RESPONSE_DATA_WITH_MATCHING_KID) as call:
+                with pytest.raises(PyJWKClientError, match="Refusing"):
+                    jwks_client.get_signing_key(kid)
+            assert call.call_count == 1
+
+    def test_get_jwk_set_is_the_only_jwk_set_cache_writer(self) -> None:
+        # `fetch_data()` returns the response without caching it. Only
+        # `get_jwk_set()` writes the cache, with the key set it parsed, so
+        # `get_jwk_set(refresh=True)` is how to warm the cache.
+        url = "https://dev-87evx9ru.auth0.com/.well-known/jwks.json"
+        kid = "NEE1QURBOTM4MzI5RkFDNTYxOTU1MDg2ODgwQ0UzMTk1QjYyRkRFQw"
+        puts: list[object] = []
+
+        class RecordingCache(JWKSetCache):
+            def put(self, jwk_set: Optional[Union[PyJWKSet, dict[str, Any]]]) -> None:
+                puts.append(jwk_set)
+                super().put(jwk_set)
+
+        jwks_client = PyJWKClient(url)
+        jwks_client.jwk_set_cache = RecordingCache(300)
+        with mocked_success_response(RESPONSE_DATA_WITH_MATCHING_KID):
+            assert jwks_client.fetch_data() == RESPONSE_DATA_WITH_MATCHING_KID
+        assert puts == []
+        assert jwks_client.jwk_set_cache.get() is None
+
+        with mocked_success_response(RESPONSE_DATA_WITH_MATCHING_KID) as call:
+            jwk_set = jwks_client.get_jwk_set(refresh=True)
+        assert call.call_count == 1
+        assert puts == [jwk_set]
+
+        with mocked_success_response(RESPONSE_DATA_WITH_MATCHING_KID) as call:
+            assert jwks_client.get_signing_key(kid).key_id == kid
+        assert call.call_count == 0
+
+    def test_fetch_data_rejects_a_set_without_usable_keys(self) -> None:
+        # With the JWK Set cache enabled, `fetch_data()` raises
+        # PyJWKSetError for a response without usable keys and caches
+        # nothing. Without the cache it returns the response as-is.
+        url = "https://dev-87evx9ru.auth0.com/.well-known/jwks.json"
+        no_keys: dict[str, list[object]] = {"keys": []}
+
+        jwks_client = PyJWKClient(url)
+        for _ in range(2):
+            with mocked_success_response(no_keys):
+                with pytest.raises(PyJWKSetError):
+                    jwks_client.fetch_data()
+            with mocked_success_response(no_keys):
+                with pytest.raises(PyJWKSetError):
+                    jwks_client.get_jwk_set()
+        assert jwks_client.jwk_set_cache is not None
+        assert jwks_client.jwk_set_cache.get() is None
+
+        uncached_client = PyJWKClient(url, cache_jwk_set=False)
+        with mocked_success_response(no_keys):
+            assert uncached_client.fetch_data() == no_keys
+
+    @pytest.mark.parametrize("response", [{}, {"error": "temporarily_unavailable"}])
+    def test_fetch_data_override_gets_jwk_set_error_for_a_malformed_response(
+        self, response: dict[str, Any]
+    ) -> None:
+        # An override that reads `data["keys"]` from `super().fetch_data()`
+        # gets PyJWKSetError for a response without a key list, not a
+        # KeyError from its own code.
+        url = "https://dev-87evx9ru.auth0.com/.well-known/jwks.json"
+        kid = "NEE1QURBOTM4MzI5RkFDNTYxOTU1MDg2ODgwQ0UzMTk1QjYyRkRFQw"
+
+        class FilteringClient(PyJWKClient):
+            def fetch_data(self) -> Any:
+                data = super().fetch_data()
+                return {"keys": [k for k in data["keys"] if k["kid"] == kid]}
+
+        jwks_client = FilteringClient(url)
+        with mocked_success_response(response):
+            with pytest.raises(PyJWKSetError):
+                jwks_client.get_signing_key(kid)
+
+    def test_rejected_refresh_does_not_start_the_refresh_cooldown(self) -> None:
+        # A forced refresh that fetches a key set without usable keys isn't
+        # cached, so it doesn't start the cooldown either: once the endpoint
+        # publishes the rotated key, the next lookup refreshes and finds it.
+        url = "https://dev-87evx9ru.auth0.com/.well-known/jwks.json"
+        rotated = "ROTATED-KEY-KID"
+
+        jwks_client = PyJWKClient(url, cooldown_duration=0.05)
+        with mocked_success_response(RESPONSE_DATA_WITH_MATCHING_KID):
+            jwks_client.get_jwk_set()
+        time.sleep(0.1)
+
+        with mocked_success_response({"keys": []}) as call:
+            with pytest.raises(PyJWKSetError):
+                jwks_client.get_signing_key(rotated)
+        assert call.call_count == 1
+
+        with mocked_success_response(
+            {"keys": [matching_key_with_kid(rotated)]}
+        ) as call:
+            assert jwks_client.get_signing_key(rotated).key_id == rotated
+        assert call.call_count == 1
+
+    def test_direct_fetch_data_does_not_start_the_refresh_cooldown(self) -> None:
+        # Calling `fetch_data()` directly doesn't update the cache, so it
+        # doesn't start the refresh cooldown: a lookup for a `kid` the
+        # cached key set lacks still refreshes and finds it.
+        url = "https://dev-87evx9ru.auth0.com/.well-known/jwks.json"
+        rotated = "ROTATED-KEY-KID"
+        rotated_set = {"keys": [matching_key_with_kid(rotated)]}
+
+        jwks_client = PyJWKClient(url, cooldown_duration=0.05)
+        with mocked_success_response(RESPONSE_DATA_WITH_MATCHING_KID):
+            jwks_client.get_jwk_set()
+        time.sleep(0.1)
+
+        with mocked_success_response(rotated_set):
+            jwks_client.fetch_data()
+        with mocked_success_response(rotated_set) as call:
+            assert jwks_client.get_signing_key(rotated).key_id == rotated
+        assert call.call_count == 1
 
     def test_cache_put_rejects_a_value_that_is_not_a_jwk_set(self) -> None:
         cache = JWKSetCache(300)
@@ -878,3 +1200,30 @@ def test_client_key_without_alg_verifies_listed_algorithm(
     else:
         with pytest.raises(InvalidAlgorithmError):
             jwt.decode(token, signing_key, algorithms=["RS256", "PS256"])
+
+
+def test_fetch_data_override_filtered_oct_key_is_never_cached() -> None:
+    # Runs without `cryptography`: a filtering override's dropped `oct` key
+    # is rejected on every lookup, not served from the cache afterwards.
+    url = "https://example.com/.well-known/jwks.json"
+    kid = "dropped-hmac-key"
+    oct_keys = {
+        "keys": [
+            {"kty": "oct", "use": "sig", "alg": "HS256", "kid": kid, "k": "c2VjcmV0"}
+        ]
+    }
+
+    class FilteringClient(PyJWKClient):
+        def fetch_data(self) -> Any:
+            data = super().fetch_data()
+            return {"keys": [k for k in data["keys"] if k["kid"] != kid]}
+
+    jwks_client = FilteringClient(url)
+    for _ in range(2):
+        with mocked_success_response(oct_keys) as call:
+            with pytest.raises(PyJWKSetError):
+                jwks_client.get_signing_key(kid)
+        assert call.call_count == 1
+
+    assert jwks_client.jwk_set_cache is not None
+    assert jwks_client.jwk_set_cache.get() is None

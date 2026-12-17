@@ -631,6 +631,34 @@ an error.
 requests. See :class:`~jwt.PyJWKClient` in the API reference for details on
 the caching parameters.
 
+To filter or validate the key set, override ``fetch_data()`` in a subclass and
+work from the value ``super().fetch_data()`` returns. ``fetch_data()`` doesn't
+write the JWK Set cache: ``get_jwk_set()`` caches the key set it builds from
+what your override returns, once that has parsed, so a key your override drops
+or a key set it rejects is never cached. To warm or refresh the cache, call
+``get_jwk_set(refresh=True)`` rather than ``fetch_data()``; calling
+``fetch_data()`` directly neither updates the cache nor starts the refresh
+cooldown. If a filtering client shares its ``jwk_set_cache`` with a client
+that doesn't filter, the other client can still cache the unfiltered key set.
+
+Don't call ``get_jwk_set()``, ``get_signing_keys()`` or ``get_signing_key()``
+on the same client from inside your override: the response isn't cached yet,
+so they can fetch again and call your override again. If you override ``get_jwk_set()`` without
+calling ``super().get_jwk_set()``, write the cache yourself with
+``self.jwk_set_cache.put(jwk_set)``, or every lookup fetches. A replacement
+``jwk_set_cache`` object receives only parsed ``PyJWKSet`` values in
+``put()``.
+
+A key that your override starts to exclude while the client is in use stays
+cached until the next successful refresh or until the cached key set expires.
+A refresh that your override rejects keeps the cached key set. To drop it at
+once, call ``jwks_client.jwk_set_cache.put(None)`` (this needs
+``cache_jwk_set=True``, the default); a refresh already in progress can
+still cache the key again. With ``cache_keys=True``,
+a key that was already looked up also stays in the signing key cache, which
+doesn't expire, so don't enable ``cache_keys`` with a filter that changes at
+runtime.
+
 OIDC Login Flow
 ---------------
 

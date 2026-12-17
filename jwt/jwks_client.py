@@ -60,9 +60,9 @@ class PyJWKClient:
           Defaults to ``300`` (5 minutes). Must be greater than 0.
 
         Unknown key IDs can trigger one forced refresh after the cooldown
-        period configured by ``cooldown_duration``. Every successful fetch
-        starts this cooldown, including the initial fetch and cache-expiry
-        fetches. A newly rotated key may therefore wait for the cooldown
+        period configured by ``cooldown_duration``. Every fetch that updates
+        the JWK Set cache starts this cooldown, including the initial fetch
+        and cache-expiry fetches. A newly rotated key may therefore wait for the cooldown
         period before it is fetched; set ``cooldown_duration`` to ``0`` to
         disable this behavior. The cooldown is bypassed when
         ``cache_jwk_set`` is ``False``.
@@ -148,8 +148,11 @@ class PyJWKClient:
         """Fetch the JWK Set from the JWKS endpoint.
 
         Makes an HTTP request to the configured ``uri`` and returns the
-        parsed JSON response. If the JWK Set cache is enabled, the
-        response is stored in the cache.
+        parsed JSON response. It does not write the JWK Set cache or start
+        the refresh cooldown: :meth:`get_jwk_set` caches the key set it
+        builds from the value this method returns, so an override can
+        filter or reject the response before anything is cached. Call
+        ``get_jwk_set(refresh=True)`` to warm or refresh the cache.
 
         :returns: The parsed JWK Set as a dictionary.
         :raises PyJWKClientConnectionError: If the HTTP request fails.
@@ -173,18 +176,17 @@ class PyJWKClient:
                 f'Fail to fetch data from the url, err: "{e}"'
             ) from e
 
-        # Validate the payload before it reaches the cache, so an endpoint
-        # returning something that isn't a JSON object is reported as such
-        # rather than as a malformed JWK Set.
+        # Report an endpoint returning something that isn't a JSON object as
+        # such, rather than as a malformed JWK Set.
         jwk_set = self._as_jwk_set_payload(jwk_set)
 
-        # Only update the cache on a successful fetch. Writing in a
-        # `finally` block with `jwk_set=None` on error clears any
-        # previously-cached JWKS, turning a transient outage into a cache
-        # wipe that breaks legitimate auth.
+        # Reject a response without usable keys here, as before the cache
+        # write moved to `get_jwk_set()`, so an override calling
+        # `super().fetch_data()` still gets `PyJWKSetError` for it. The
+        # parsed result is discarded: nothing is cached here.
         if self.jwk_set_cache is not None:
-            self.jwk_set_cache.put(jwk_set)
-        self._last_successful_fetch = time.monotonic()
+            PyJWKSet.from_dict(jwk_set)
+
         return jwk_set
 
     def get_jwk_set(self, refresh: bool = False) -> PyJWKSet:
@@ -197,6 +199,8 @@ class PyJWKClient:
         :rtype: PyJWKSet
         :raises PyJWKClientError: If the endpoint does not return a JSON
             object.
+        :raises PyJWKSetError: If the fetched JWK Set contains no usable
+            keys.
         """
         data = None
         fetched = False
@@ -215,12 +219,14 @@ class PyJWKClient:
         else:
             jwk_set = PyJWKSet.from_dict(self._as_jwk_set_payload(data))
 
-        # `fetch_data()` caches the payload it received from the endpoint,
-        # but a subclass may filter or transform it before returning. Cache
-        # the value actually being returned, so later cache hits serve the
-        # same key set as this call rather than the pre-transform one.
+        # This is the only write to the JWK Set cache. It happens after
+        # `fetch_data()`, which an override may use to filter, transform or
+        # reject the response, has returned and its result has parsed. A
+        # failed fetch or parse leaves the cache as it was, so a previously
+        # cached key set is kept, and doesn't start the refresh cooldown.
         if fetched and self.jwk_set_cache is not None:
             self.jwk_set_cache.put(jwk_set)
+            self._last_successful_fetch = time.monotonic()
 
         return jwk_set
 

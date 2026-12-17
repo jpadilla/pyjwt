@@ -92,6 +92,12 @@ Fixed
 - Error messages from ``PyJWK``, ``ECAlgorithm.from_jwk`` and
   ``OKPAlgorithm.from_jwk`` name the key by its ``kid``, ``kty`` and ``crv``
   instead of including the JWK's members.
+- A ``PyJWKClient.fetch_data()`` override that raises, or that filters out
+  every key, no longer leaves the unfiltered key set it received in the JWK
+  Set cache, where the next cache hit would serve it. Only
+  ``get_jwk_set()`` writes the cache, with the key set it built from
+  ``fetch_data()``'s result. A failed refresh keeps the previously cached key
+  set.
 
 Changed
 ~~~~~~~
@@ -130,6 +136,12 @@ Changed
   is for keys with a declared algorithm, EC and OKP keys, calls without
   ``algorithms``, and a ``PyJWK`` that did not run this release's
   ``PyJWK.__init__``, such as one unpickled from an earlier release.
+- ``PyJWKClient.fetch_data()`` no longer writes the JWK Set cache or starts
+  the refresh cooldown; ``get_jwk_set()`` does both when it caches a fetched
+  key set. Call ``get_jwk_set(refresh=True)`` instead of ``fetch_data()`` to
+  warm or refresh the cache. A ``get_jwk_set()`` override that doesn't call
+  ``super().get_jwk_set()`` now has to write the cache itself, and a
+  replacement ``jwk_set_cache`` only receives parsed ``PyJWKSet`` values.
 - Add public ``jwt.decode`` regression coverage for AWS ALB-style padded
   ES256 tokens, including rejection of tampered payloads and signatures,
   in `#1211 <https://github.com/jpadilla/pyjwt/pull/1211>`__.
