@@ -1,7 +1,7 @@
 import base64
 import binascii
 import re
-from typing import Optional, Union
+from typing import Any, Optional, Union
 
 try:
     from cryptography.hazmat.primitives.asymmetric.ec import EllipticCurve
@@ -144,3 +144,18 @@ _SSH_KEY_FORMATS = (
 
 def is_ssh_key(key: bytes) -> bool:
     return key.startswith(_SSH_KEY_FORMATS)
+
+
+def object_pairs_no_duplicates(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """object_pairs_hook for json.loads rejecting duplicate member names.
+
+    Duplicate names are silently resolved last-wins by json.loads, which
+    enables parser-differential attacks on JOSE headers and claims.
+    Raises ValueError, like json.loads itself.
+    """
+    obj = {}
+    for key, value in pairs:
+        if key in obj:
+            raise ValueError(f"Duplicate JSON member name: {key!r}")
+        obj[key] = value
+    return obj
