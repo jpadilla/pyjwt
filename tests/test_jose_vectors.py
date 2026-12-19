@@ -20,8 +20,13 @@ from typing import Any
 import pytest
 
 from jwt import PyJWK, PyJWKClient, PyJWKSet, PyJWS, get_unverified_header
-from jwt.algorithms import get_default_algorithms, has_crypto
+from jwt.algorithms import get_default_algorithms
 from jwt.exceptions import PyJWTError
+
+from .utils import crypto_required
+
+# Most vectors use RSA, EC or OKP keys, so the suite runs only with cryptography.
+pytestmark = crypto_required
 
 VECTORS = Path(__file__).parent / "vectors"
 
@@ -68,8 +73,6 @@ def _keys(jwk_or_set: dict[str, Any]) -> list[dict[str, Any]]:
 
 def _case(vector_id: str, jwks: list[dict[str, Any]], *values: Any) -> Any:
     marks = []
-    if not has_crypto and any(jwk.get("kty") != "oct" for jwk in jwks):
-        marks.append(pytest.mark.skip(reason="Requires cryptography library"))
     if vector_id in UPSTREAM_ERRATA:
         marks.append(
             pytest.mark.skip(
