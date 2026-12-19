@@ -88,6 +88,8 @@ Changed
 - Add public ``jwt.decode`` regression coverage for AWS ALB-style padded
   ES256 tokens, including rejection of tampered payloads and signatures,
   in `#1211 <https://github.com/jpadilla/pyjwt/pull/1211>`__.
+- Add a conformance test suite built from the RFC 7515, RFC 7517, RFC 7520
+  and RFC 8037 examples and the Wycheproof JWS and JWK test vectors.
 
 `v2.15.1 <https://github.com/jpadilla/pyjwt/compare/2.15.0...2.15.1>`__
 -----------------------------------------------------------------------
