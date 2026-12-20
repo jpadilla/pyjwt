@@ -7,6 +7,15 @@ This project adheres to `Semantic Versioning <https://semver.org/>`__.
 `Unreleased <https://github.com/jpadilla/pyjwt/compare/2.15.1...HEAD>`__
 -------------------------------------------------------------------------
 
+Added
+~~~~~
+
+- ``jwt.Key``, a prepared key bound to one algorithm, with
+  ``Key.from_secret()`` for an HMAC secret used as given and ``Key.load()``
+  for PEM, OpenSSH or ``cryptography`` keys. ``jwt.encode`` and
+  ``jwt.decode`` accept it as the ``key``, sign and verify only with its
+  algorithm, and do not need ``algorithms`` for it.
+
 Fixed
 ~~~~~
 

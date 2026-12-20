@@ -88,6 +88,58 @@ ECDSA encoding and decoding require the ``cryptography`` module. See :ref:`insta
     {'some': 'payload'}
 
 
+.. _loading-keys-explicitly:
+
+Loading Keys Explicitly
+-----------------------
+
+A ``str`` or ``bytes`` key does not say what it is, so PyJWT works it out
+from the token's algorithm each time it is used. :class:`jwt.Key` is a key
+that is prepared once and bound to one algorithm. Encoding signs with that
+algorithm, and decoding accepts only tokens whose ``alg`` names it, so
+``algorithms`` can be left out.
+
+Use :meth:`jwt.Key.from_secret` for an HMAC secret. The bytes are used as
+given, with no format detection:
+
+.. code-block:: pycon
+
+    >>> import jwt
+    >>> key = jwt.Key.from_secret(b"a-32-byte-or-longer-shared-secret", "HS256")
+    >>> key
+    <Key algorithm='HS256'>
+    >>> encoded = jwt.encode({"some": "payload"}, key)
+    >>> jwt.decode(encoded, key)
+    {'some': 'payload'}
+
+Use :meth:`jwt.Key.load` for anything else. It takes PEM or OpenSSH text, or
+a ``cryptography`` key object, and checks it against the algorithm:
+
+.. code-block:: pycon
+
+    >>> import jwt
+    >>> private_key = jwt.Key.load(
+    ...     "-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEIPtUxyxlhjOWetjIYmc98dmB2GxpeaMPP64qBhZmG13r\n-----END PRIVATE KEY-----\n",
+    ...     algorithm="EdDSA",
+    ... )
+    >>> public_key = jwt.Key.load(private_key.prepared.public_key(), algorithm="EdDSA")
+    >>> encoded = jwt.encode({"some": "payload"}, private_key)
+    >>> jwt.decode(encoded, public_key)
+    {'some': 'payload'}
+
+A ``Key`` refuses a token signed with any other algorithm, and encoding with
+an ``algorithm`` other than the key's raises ``InvalidAlgorithmError``:
+
+.. code-block:: pycon
+
+    >>> hs256_token = jwt.encode(
+    ...     {"some": "payload"}, jwt.Key.from_secret(b"a-32-byte-or-longer-shared-secret")
+    ... )
+    >>> jwt.decode(hs256_token, public_key)
+    Traceback (most recent call last):
+    ...
+    jwt.exceptions.InvalidAlgorithmError: The specified alg value is not allowed
+
 Specifying Additional Headers
 -----------------------------
 

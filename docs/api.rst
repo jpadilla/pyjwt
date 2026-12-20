@@ -30,6 +30,9 @@ API Reference
 .. autoclass:: PyJWKSet
     :members:
 
+.. autoclass:: Key
+    :members: from_secret, load, algorithm_name, Algorithm, prepared
+
 .. autoclass:: PyJWKClient
     :class-doc-from: init
     :members:

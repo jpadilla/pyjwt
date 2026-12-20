@@ -13,6 +13,7 @@ from .algorithms import (
     requires_cryptography,
 )
 from .api_jwk import PyJWK
+from .api_key import Key
 from .exceptions import (
     DecodeError,
     InvalidAlgorithmError,
@@ -123,7 +124,7 @@ class PyJWS:
     def encode(
         self,
         payload: bytes,
-        key: AllowedPrivateKeys | PyJWK | str | bytes,
+        key: AllowedPrivateKeys | PyJWK | Key | str | bytes,
         algorithm: str | None = _ALGORITHM_UNSET,  # type: ignore[assignment]
         headers: dict[str, Any] | None = None,
         json_encoder: type[json.JSONEncoder] | None = None,
@@ -134,12 +135,12 @@ class PyJWS:
 
         # declare a new var to narrow the type for type checkers
         if algorithm is _ALGORITHM_UNSET:
-            if isinstance(key, PyJWK):
+            if isinstance(key, (PyJWK, Key)):
                 algorithm_ = key.algorithm_name
             else:
                 algorithm_ = "HS256"
         elif algorithm is None:
-            if isinstance(key, PyJWK):
+            if isinstance(key, (PyJWK, Key)):
                 algorithm_ = key.algorithm_name
             else:
                 algorithm_ = "none"
@@ -155,6 +156,12 @@ class PyJWS:
             headers_b64 = headers.get("b64")
             if headers_b64 is False:
                 is_payload_detached = True
+
+        if isinstance(key, Key) and algorithm_ != key.algorithm_name:
+            raise InvalidAlgorithmError(
+                f"Algorithm {algorithm_!r} does not match the key's "
+                f"algorithm {key.algorithm_name!r}"
+            )
 
         # Header
         header: dict[str, Any] = {"typ": self.header_typ, "alg": algorithm_}
@@ -196,19 +203,27 @@ class PyJWS:
         # Segments
         signing_input = b".".join(segments)
 
-        alg_obj = self.get_algorithm_by_name(algorithm_)
-        if isinstance(key, PyJWK):
-            key = key.key
-        key = alg_obj.prepare_key(key)
+        prepared_key: Any
+        if isinstance(key, Key):
+            if key.algorithm_name not in self._valid_algs:
+                raise NotImplementedError("Algorithm not supported")
+            alg_obj = key.Algorithm
+            # Already prepared by Key.from_secret() or Key.load().
+            prepared_key = key.prepared
+        else:
+            alg_obj = self.get_algorithm_by_name(algorithm_)
+            if isinstance(key, PyJWK):
+                key = key.key
+            prepared_key = alg_obj.prepare_key(key)
 
-        key_length_msg = alg_obj.check_key_length(key)
+        key_length_msg = alg_obj.check_key_length(prepared_key)
         if key_length_msg:
             if self.options.get("enforce_minimum_key_length", False):
                 raise InvalidKeyError(key_length_msg)
             else:
                 warnings.warn(key_length_msg, InsecureKeyLengthWarning, stacklevel=2)
 
-        signature = alg_obj.sign(signing_input, key)
+        signature = alg_obj.sign(signing_input, prepared_key)
 
         segments.append(base64url_encode(signature))
 
@@ -222,7 +237,7 @@ class PyJWS:
     def decode_complete(
         self,
         jwt: str | bytes,
-        key: AllowedPublicKeys | PyJWK | str | bytes = "",
+        key: AllowedPublicKeys | PyJWK | Key | str | bytes = "",
         algorithms: Sequence[str] | None = None,
         options: SigOptions | None = None,
         detached_payload: bytes | None = None,
@@ -244,7 +259,7 @@ class PyJWS:
 
         verify_signature = merged_options["verify_signature"]
 
-        if verify_signature and not algorithms and not isinstance(key, PyJWK):
+        if verify_signature and not algorithms and not isinstance(key, (PyJWK, Key)):
             raise DecodeError(
                 'It is required that you pass in a value for the "algorithms" argument when calling decode().'
             )
@@ -293,7 +308,7 @@ class PyJWS:
     def decode(
         self,
         jwt: str | bytes,
-        key: AllowedPublicKeys | PyJWK | str | bytes = "",
+        key: AllowedPublicKeys | PyJWK | Key | str | bytes = "",
         algorithms: Sequence[str] | None = None,
         options: SigOptions | None = None,
         detached_payload: bytes | None = None,
@@ -399,13 +414,13 @@ class PyJWS:
         signing_input: bytes,
         header: dict[str, Any],
         signature: bytes,
-        key: AllowedPublicKeys | PyJWK | str | bytes = "",
+        key: AllowedPublicKeys | PyJWK | Key | str | bytes = "",
         algorithms: Sequence[str] | None = None,
         options: SigOptions | None = None,
     ) -> None:
         effective_options = options if options is not None else self.options
 
-        if algorithms is None and isinstance(key, PyJWK):
+        if algorithms is None and isinstance(key, (PyJWK, Key)):
             algorithms = [key.algorithm_name]
         try:
             alg = header["alg"]
@@ -415,7 +430,18 @@ class PyJWS:
         if not alg or (algorithms is not None and alg not in algorithms):
             raise InvalidAlgorithmError("The specified alg value is not allowed")
 
-        if isinstance(key, PyJWK):
+        if isinstance(key, Key):
+            if key.algorithm_name not in self._valid_algs:
+                raise InvalidAlgorithmError("Algorithm not supported")
+            if alg != key.algorithm_name:
+                raise InvalidAlgorithmError(
+                    f"Token algorithm {alg!r} does not match the key's "
+                    f"algorithm {key.algorithm_name!r}"
+                )
+            alg_obj = key.Algorithm
+            # Already prepared by Key.from_secret() or Key.load().
+            prepared_key = key.prepared
+        elif isinstance(key, PyJWK):
             if key.algorithm_name not in self._valid_algs:
                 raise InvalidAlgorithmError("Algorithm not supported")
             # The PyJWK has a fixed algorithm bound at construction time.

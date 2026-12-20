@@ -443,3 +443,36 @@ class TestPyJWKInstanceRegistry:
         assert jwt.decode(token, self._jwk(), algorithms=["HS256"]) == {
             "some": "payload"
         }
+
+
+@crypto_required
+class TestOctJWKWithAsymmetricKeyBytes:
+    """An oct JWK whose ``k`` is an asymmetric key is refused at use time."""
+
+    def _public_pem(self) -> bytes:
+        with open(key_path("testkey2_rsa.pub.pem"), "rb") as f:
+            return f.read()
+
+    def _jwk_data(self) -> dict[str, str]:
+        return {
+            "kty": "oct",
+            "alg": "HS256",
+            "kid": "oct-pem",
+            "k": base64url_encode(self._public_pem()).decode(),
+        }
+
+    def test_from_dict_refused_on_encode_and_decode(self) -> None:
+        jwk = PyJWK.from_dict(self._jwk_data())
+        token = jwt.encode({"some": "payload"}, jwt.Key.from_secret(self._public_pem()))
+
+        with pytest.raises(InvalidKeyError, match="asymmetric key"):
+            jwt.encode({"some": "payload"}, jwk)
+        with pytest.raises(InvalidKeyError, match="asymmetric key"):
+            jwt.decode(token, jwk)
+
+    def test_jwk_set_member_refused_on_decode(self) -> None:
+        jwk = PyJWKSet.from_dict({"keys": [self._jwk_data()]})["oct-pem"]
+        token = jwt.encode({"some": "payload"}, jwt.Key.from_secret(self._public_pem()))
+
+        with pytest.raises(InvalidKeyError, match="asymmetric key"):
+            jwt.decode(token, jwk)

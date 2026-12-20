@@ -33,10 +33,13 @@ if TYPE_CHECKING or bool(os.getenv("SPHINX_BUILD", "")):
 
     from .algorithms import AllowedPrivateKeys, AllowedPublicKeys
     from .api_jwk import PyJWK
+    from .api_key import Key
     from .types import FullOptions, Options, SigOptions
 
-    AllowedPrivateKeyTypes: TypeAlias = Union[AllowedPrivateKeys, PyJWK, str, bytes]
-    AllowedPublicKeyTypes: TypeAlias = Union[AllowedPublicKeys, PyJWK, str, bytes]
+    AllowedPrivateKeyTypes: TypeAlias = Union[
+        AllowedPrivateKeys, PyJWK, Key, str, bytes
+    ]
+    AllowedPublicKeyTypes: TypeAlias = Union[AllowedPublicKeys, PyJWK, Key, str, bytes]
 
 
 class PyJWT:
@@ -107,10 +110,11 @@ class PyJWT:
             * for **asymmetric algorithms**: PEM-formatted private key, a multiline string
             * for **symmetric algorithms**: plain string, sufficiently long for security
 
-        :type key: str or bytes or PyJWK or :py:class:`jwt.algorithms.AllowedPrivateKeys`
+        :type key: str or bytes or PyJWK or Key or :py:class:`jwt.algorithms.AllowedPrivateKeys`
         :param algorithm: algorithm to sign the token with, e.g. ``"ES256"``.
             If ``headers`` includes ``alg``, it will be preferred to this parameter.
-            If ``key`` is a :class:`PyJWK` object, by default the key algorithm will be used.
+            If ``key`` is a :class:`PyJWK` or :class:`Key` object, by default the key algorithm will be used.
+            For a :class:`Key`, a different algorithm raises ``InvalidAlgorithmError``.
         :type algorithm: str or None
         :param headers: additional JWT header fields, e.g. ``dict(kid="my-key-id")``.
         :type headers: dict[str, typing.Any] or None
@@ -199,7 +203,7 @@ class PyJWT:
         :param jwt: the token to be decoded
         :type jwt: str or bytes
         :param key: the key suitable for the allowed algorithm
-        :type key: str or bytes or PyJWK or :py:class:`jwt.algorithms.AllowedPublicKeys`
+        :type key: str or bytes or PyJWK or Key or :py:class:`jwt.algorithms.AllowedPublicKeys`
 
         :param algorithms: allowed algorithms, e.g. ``["ES256"]``
 
@@ -305,7 +309,7 @@ class PyJWT:
     def decode(
         self,
         jwt: str | bytes,
-        key: AllowedPublicKeys | PyJWK | str | bytes = "",
+        key: AllowedPublicKeys | PyJWK | Key | str | bytes = "",
         algorithms: Sequence[str] | None = None,
         options: Options | None = None,
         # deprecated arg, remove in pyjwt3
@@ -326,10 +330,10 @@ class PyJWT:
         :param jwt: the token to be decoded
         :type jwt: str or bytes
         :param key: the key suitable for the allowed algorithm
-        :type key: str or bytes or PyJWK or :py:class:`jwt.algorithms.AllowedPublicKeys`
+        :type key: str or bytes or PyJWK or Key or :py:class:`jwt.algorithms.AllowedPublicKeys`
 
         :param algorithms: allowed algorithms, e.g. ``["ES256"]``
-            If ``key`` is a :class:`PyJWK` object, allowed algorithms will default to the key algorithm.
+            If ``key`` is a :class:`PyJWK` or :class:`Key` object, allowed algorithms will default to the key algorithm.
 
             .. warning::
 
