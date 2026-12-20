@@ -60,6 +60,7 @@ def test_hmac_does_not_import_cryptography() -> None:
         assert jwk.algorithm_name == "HS256"
         HMACAlgorithm(HMACAlgorithm.SHA256).compute_hash_digest(b"data")
         jwt.PyJWS().get_algorithms()
+        assert "has_crypto" in dir(jwt.algorithms)
 
         assert "cryptography" not in sys.modules, "cryptography was imported"
         """
@@ -100,6 +101,20 @@ def test_reading_has_crypto_imports_cryptography() -> None:
         assert "cryptography" in sys.modules
         """
     )
+
+
+def test_has_crypto_is_listed_in_dir() -> None:
+    assert "has_crypto" in dir(algorithms)
+
+
+@pytest.mark.skipif(
+    sys.version_info >= (3, 15),
+    reason="Where imports are lazy, has_crypto is computed on access",
+)
+def test_has_crypto_is_exported_by_star_import() -> None:
+    namespace: dict[str, Any] = {}
+    exec("from jwt.algorithms import *", namespace)
+    assert namespace["has_crypto"] is algorithms.has_crypto
 
 
 @crypto_required

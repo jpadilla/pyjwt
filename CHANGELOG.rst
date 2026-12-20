@@ -19,7 +19,8 @@ Changed
   that needs ``cryptography``, so replacing that function no longer changes
   which algorithms it offers; use ``PyJWS.register_algorithm`` instead.
   Reading ``jwt.algorithms.has_crypto`` imports ``cryptography``, since that
-  is the only way to tell whether it is usable
+  is the only way to tell whether it is usable, and
+  ``from jwt.algorithms import *`` no longer includes it
   (`#1250 <https://github.com/jpadilla/pyjwt/issues/1250>`__).
 - Add public ``jwt.decode`` regression coverage for AWS ALB-style padded
   ES256 tokens, including rejection of tampered payloads and signatures,

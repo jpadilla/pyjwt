@@ -73,6 +73,11 @@ def _crypto_available() -> bool:
     return True
 
 
+if TYPE_CHECKING:
+    #: Whether ``cryptography`` is installed and usable. On Python 3.15+,
+    #: reading it imports ``cryptography``.
+    has_crypto: bool
+
 # Whether to import names from cryptography. Imports in a try block are never
 # lazy, and where imports are lazy this must not import cryptography, so the
 # installation may still turn out to be incomplete: code that uses those names
@@ -81,19 +86,22 @@ if sys.version_info >= (3, 15):
     _crypto_installed = importlib.util.find_spec("cryptography") is not None
 else:
     _crypto_installed = _crypto_available()
-
-if TYPE_CHECKING:
-    #: Whether ``cryptography`` is installed and usable. On Python 3.15+,
-    #: reading it imports ``cryptography``.
-    has_crypto: bool
+    # Imports are eager here, so has_crypto is bound as before, which keeps it
+    # in dir() and ``from jwt.algorithms import *``.
+    has_crypto = _crypto_installed
 
 
 def __getattr__(name: str) -> Any:
-    # has_crypto is computed on access (PEP 562), so that it only imports
-    # cryptography when someone asks for it.
+    # Where imports are lazy, has_crypto is computed on access (PEP 562), so
+    # that it only imports cryptography when someone asks for it.
     if name == "has_crypto":
         return _crypto_available()
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def __dir__() -> list[str]:
+    # Lists has_crypto even where it is only computed on access.
+    return sorted({*globals(), "has_crypto"})
 
 
 if _crypto_installed:
