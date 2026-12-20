@@ -416,6 +416,8 @@ class PyJWS:
             raise InvalidAlgorithmError("The specified alg value is not allowed")
 
         if isinstance(key, PyJWK):
+            if key.algorithm_name not in self._valid_algs:
+                raise InvalidAlgorithmError("Algorithm not supported")
             # The PyJWK has a fixed algorithm bound at construction time.
             # Verification must use that algorithm, not whatever the token
             # header advertises, otherwise the caller's allow-list check

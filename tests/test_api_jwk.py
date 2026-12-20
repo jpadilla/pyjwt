@@ -1,20 +1,28 @@
+from __future__ import annotations
+
 import json
 
 import pytest
 
-from jwt.algorithms import has_crypto
+import jwt
+from jwt.algorithms import HMACAlgorithm, has_crypto
 from jwt.api_jwk import PyJWK, PyJWKSet
+from jwt.api_jws import PyJWS
+from jwt.api_jwt import PyJWT
 from jwt.exceptions import (
+    InvalidAlgorithmError,
     InvalidKeyError,
     MissingCryptographyError,
     PyJWKError,
     PyJWKSetError,
 )
 
+from jwt.utils import base64url_encode
+
 from .utils import crypto_required, key_path, no_crypto_required
 
 if has_crypto:
-    from jwt.algorithms import ECAlgorithm, HMACAlgorithm, OKPAlgorithm, RSAAlgorithm
+    from jwt.algorithms import ECAlgorithm, OKPAlgorithm, RSAAlgorithm
 
 
 class TestPyJWK:
@@ -389,3 +397,49 @@ class TestPyJWKSet:
     def test_missing_crypto_library_raises_when_required(self) -> None:
         with pytest.raises(MissingCryptographyError):
             PyJWKSet(keys=[{"kty": "RSA"}])
+
+
+class TestPyJWKInstanceRegistry:
+    """A PyJWS/PyJWT instance's enabled algorithms also apply to PyJWK keys."""
+
+    secret = b"0123456789abcdef0123456789abcdef"
+    payload = b'{"some":"payload"}'
+
+    def _jwk(self) -> PyJWK:
+        return PyJWK.from_dict(
+            {"kty": "oct", "alg": "HS256", "k": base64url_encode(self.secret).decode()}
+        )
+
+    def _token(self) -> str:
+        return PyJWS().encode(self.payload, self.secret, algorithm="HS256")
+
+    @pytest.mark.parametrize("algorithms", [["HS256"], None])
+    def test_decode_refuses_algorithm_disabled_on_instance(
+        self, algorithms: list[str] | None
+    ) -> None:
+        jws = PyJWS(algorithms=["RS256"])
+
+        with pytest.raises(InvalidAlgorithmError, match="Algorithm not supported"):
+            jws.decode(self._token(), self._jwk(), algorithms=algorithms)
+
+    def test_decode_verifies_after_registering_algorithm(self) -> None:
+        jws = PyJWS(algorithms=["RS256"])
+        jws.register_algorithm("HS256", HMACAlgorithm(HMACAlgorithm.SHA256))
+
+        assert jws.decode(self._token(), self._jwk()) == self.payload
+
+    def test_pyjwt_decode_refuses_algorithm_unregistered_on_instance(self) -> None:
+        pyjwt = PyJWT()
+        pyjwt._jws.unregister_algorithm("HS256")
+        token = jwt.encode({"some": "payload"}, self.secret, algorithm="HS256")
+
+        with pytest.raises(InvalidAlgorithmError, match="Algorithm not supported"):
+            pyjwt.decode(token, self._jwk())
+
+    def test_default_instances_unaffected(self) -> None:
+        token = jwt.encode({"some": "payload"}, self.secret, algorithm="HS256")
+
+        assert jwt.decode(token, self._jwk()) == {"some": "payload"}
+        assert jwt.decode(token, self._jwk(), algorithms=["HS256"]) == {
+            "some": "payload"
+        }

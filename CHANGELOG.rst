@@ -30,6 +30,9 @@ Fixed
   unsupported type was and still is rejected rather than accepted
   (`#1316 <https://github.com/jpadilla/pyjwt/pull/1316>`__).
 
+- ``PyJWK`` keys now respect algorithms disabled on a ``PyJWS``/``PyJWT``
+  instance when decoding, raising ``InvalidAlgorithmError``, as raw keys
+  and encoding already did.
 - Raise ``InvalidKeyError`` instead of ``UnsupportedAlgorithm`` when an EC
   key uses a curve the cryptography backend doesn't support, and skip the
   P-192 tests on such backends (`#1153 <https://github.com/jpadilla/pyjwt/issues/1153>`__).
