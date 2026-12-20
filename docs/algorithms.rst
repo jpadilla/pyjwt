@@ -67,6 +67,36 @@ When using the ECDSA algorithms, the ``key`` argument is expected to
 be an Elliptic Curve public or private key in PEM format. The type of key
 (private or public) depends on whether you are signing or verifying.
 
+.. _hmac-key-guard:
+
+HMAC Secrets Given as ``str`` or ``bytes``
+------------------------------------------
+A ``str`` or ``bytes`` key carries no type, so for the HMAC algorithms
+(HS\*) PyJWT refuses a key it detects as one of the formats below, and raises
+``InvalidKeyError``. The list is closed: any other input is used as the
+secret, even if some key or certificate loader would accept it.
+
+* A PEM block, anywhere in the key: a ``BEGIN`` line followed later by the
+  matching ``END`` line, with one of these labels: ``CERTIFICATE``,
+  ``TRUSTED CERTIFICATE``, ``PRIVATE KEY``, ``PUBLIC KEY``,
+  ``ENCRYPTED PRIVATE KEY``, ``OPENSSH PRIVATE KEY``, ``DSA PRIVATE KEY``,
+  ``RSA PRIVATE KEY``, ``RSA PUBLIC KEY``, ``EC PRIVATE KEY``,
+  ``DH PARAMETERS``, ``NEW CERTIFICATE REQUEST``, ``CERTIFICATE REQUEST``,
+  ``SSH2 PUBLIC KEY``, ``SSH2 ENCRYPTED PRIVATE KEY`` or ``X509 CRL``.
+* An OpenSSH public key that starts at the first byte with one of these key
+  types: ``ssh-ed25519``, ``ssh-rsa``, ``ssh-dss``, ``ecdsa-sha2-nistp256``,
+  ``ecdsa-sha2-nistp384`` or ``ecdsa-sha2-nistp521``.
+* DER, only when ``cryptography`` is installed: a key whose whole content
+  parses as a public key or an X.509 certificate. Without ``cryptography``,
+  DER is not detected.
+* JSON that contains an object with a ``"kty"`` member, at any depth. JSON
+  nested too deeply to parse is refused if it starts with ``{``, or starts
+  with ``[`` and has a ``"kty"`` member.
+
+The check does not look for keys wrapped in, or mixed with, other bytes.
+When decoding with a ``str`` or ``bytes`` key, give ``algorithms`` a single
+family, so the token's ``alg`` header cannot choose how the key is used.
+
 Specifying an Algorithm
 -----------------------
 You can specify which algorithm you would like to use to sign the JWT

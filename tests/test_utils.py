@@ -60,3 +60,17 @@ def test_force_bytes_raises_error_on_invalid_object() -> None:
 def test_is_ssh_key(key_format: bytes) -> None:
     assert is_ssh_key(key_format + b" any") is True
     assert is_ssh_key(b"not a ssh key") is False
+
+
+def test_hmac_key_guard_docs_list_every_detected_format() -> None:
+    from pathlib import Path
+
+    from jwt.utils import _PEMS, _SSH_KEY_FORMATS
+
+    docs = Path(__file__).parent.parent / "docs" / "algorithms.rst"
+    if not docs.exists():
+        pytest.skip("docs are not available")
+    text = " ".join(docs.read_text(encoding="utf-8").split())
+
+    for name in sorted(_PEMS | set(_SSH_KEY_FORMATS)):
+        assert f"``{name.decode()}``" in text

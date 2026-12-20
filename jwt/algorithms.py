@@ -349,6 +349,28 @@ class HMACAlgorithm(Algorithm):
             return True
 
     def prepare_key(self, key: str | bytes) -> bytes:
+        """Return ``key`` as bytes for use as an HMAC secret.
+
+        A raw ``str``/``bytes`` key carries no type, so this method refuses
+        input it detects as a key, a certificate or a JWK. Detection is a
+        closed list, documented in full under "HMAC Secrets Given as ``str``
+        or ``bytes``" in the algorithms docs:
+
+        * PEM blocks with one of the listed labels, anywhere in the buffer.
+        * OpenSSH public keys of one of the listed types, only at offset 0.
+        * DER public keys and X.509 certificates, only as an exact parse and
+          only when ``cryptography`` is installed.
+        * JSON containing an object with a ``"kty"`` member, and JSON nested
+          too deeply to parse that starts with ``{``, or starts with ``[``
+          and has a ``"kty"`` member.
+
+        Any other input is used as the secret.
+
+        It does not look for keys wrapped in, or mixed with, other bytes.
+
+        :raises InvalidKeyError: if the key is empty, or looks like an
+            asymmetric key, a certificate or a JWK.
+        """
         key_bytes = force_bytes(key)
 
         if len(key_bytes) == 0:
