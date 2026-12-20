@@ -1,5 +1,8 @@
 import json
+import warnings
+from collections.abc import Callable
 from decimal import Decimal
+from typing import Any, Optional, cast
 
 import pytest
 
@@ -1316,3 +1319,306 @@ class TestJWS:
             jwt.PyJWK.from_dict(
                 {"kty": "oct", "k": "", "kid": "active", "alg": "HS256"}
             )
+
+
+class TestMixedAlgorithmsDeprecation:
+    """A str/bytes key with an algorithms list that mixes HMAC and asymmetric
+    algorithms emits RemovedInPyjwt3Warning."""
+
+    secret = b"0123456789abcdef0123456789abcdef"
+
+    def _hs256_token(self) -> str:
+        return PyJWS().encode(b"payload", self.secret, algorithm="HS256")
+
+    @crypto_required
+    @pytest.mark.parametrize(
+        "algorithms",
+        [
+            ["HS256", "RS256"],
+            ["HS256", "PS256"],
+            ["HS256", "ES256"],
+            ["HS256", "EdDSA"],
+            ["RS256", "HS256", "none"],
+        ],
+    )
+    @pytest.mark.parametrize("as_str", [False, True])
+    def test_raw_key_with_mixed_list_warns(
+        self, algorithms: list[str], as_str: bool
+    ) -> None:
+        key = self.secret.decode() if as_str else self.secret
+
+        with pytest.warns(RemovedInPyjwt3Warning, match="jwt.Key.from_secret"):
+            assert PyJWS().decode(self._hs256_token(), key, algorithms) == b"payload"
+
+    @crypto_required
+    def test_warns_whatever_the_token_alg(self) -> None:
+        with open(key_path("testkey_rsa.priv"), "rb") as f:
+            rs256_token = PyJWS().encode(b"payload", f.read(), algorithm="RS256")
+
+        with pytest.raises(InvalidKeyError), pytest.warns(RemovedInPyjwt3Warning):
+            PyJWS().decode(rs256_token, self.secret, ["HS256", "RS256"])
+
+    @pytest.mark.parametrize(
+        "algorithms", [["HS256"], ["HS256", "HS512"], ["HS256", "none"]]
+    )
+    def test_single_family_does_not_warn(self, algorithms: list[str]) -> None:
+        assert PyJWS().decode(self._hs256_token(), self.secret, algorithms) == (
+            b"payload"
+        )
+
+    @crypto_required
+    @pytest.mark.parametrize("algorithms", ["RS256,HS256", "HS256 RS256"])
+    def test_str_naming_both_families_warns(self, algorithms: str) -> None:
+        # A str allow-list matches by substring, so it admits both families.
+        with pytest.warns(RemovedInPyjwt3Warning):
+            assert PyJWS().decode(self._hs256_token(), self.secret, algorithms) == (
+                b"payload"
+            )
+
+    def test_str_naming_one_family_does_not_warn(self) -> None:
+        assert PyJWS().decode(self._hs256_token(), self.secret, "HS256") == b"payload"
+
+    @pytest.mark.parametrize(
+        "make",
+        [
+            lambda: (name for name in ["HS256"]),
+            lambda: map(str, ["HS256"]),
+            lambda: filter(None, ["HS256"]),
+            lambda: iter(["HS256"]),
+            lambda: reversed(["HS256"]),
+            lambda: iter(["HS256", "RS256"]),
+        ],
+    )
+    def test_one_shot_iterables_are_not_consumed(self, make: Callable[[], Any]) -> None:
+        assert PyJWS().decode(self._hs256_token(), self.secret, make()) == b"payload"
+
+    def test_container_with_only_contains(self) -> None:
+        class Allowed:
+            def __init__(self, *names: str) -> None:
+                self.names = names
+
+            def __contains__(self, name: object) -> bool:
+                return name in self.names
+
+        token = self._hs256_token()
+
+        assert PyJWS().decode(token, self.secret, Allowed("HS256")) == b"payload"  # type: ignore[arg-type]
+        if has_crypto:
+            with pytest.warns(RemovedInPyjwt3Warning):
+                PyJWS().decode(token, self.secret, Allowed("HS256", "RS256"))  # type: ignore[arg-type]
+
+    def test_container_whose_membership_test_fails(self) -> None:
+        class OnlyHS256:
+            def __contains__(self, name: object) -> bool:
+                if name != "HS256":
+                    raise KeyError(name)
+                return True
+
+        assert PyJWS().decode(self._hs256_token(), self.secret, OnlyHS256()) == (  # type: ignore[arg-type]
+            b"payload"
+        )
+
+    def test_unhashable_entry(self) -> None:
+        algorithms = cast(list[str], [["other"], "HS256"])
+
+        assert PyJWS().decode(self._hs256_token(), self.secret, algorithms) == (
+            b"payload"
+        )
+
+    @crypto_required
+    def test_unregistered_asymmetric_name_does_not_warn(self) -> None:
+        jws = PyJWS()
+        jws.unregister_algorithm("RS256")
+
+        assert jws.decode(self._hs256_token(), self.secret, ["HS256", "RS256"]) == (
+            b"payload"
+        )
+
+    @crypto_required
+    def test_asymmetric_only_does_not_warn(self) -> None:
+        with open(key_path("testkey_rsa.priv"), "rb") as f:
+            token = PyJWS().encode(b"payload", f.read(), algorithm="RS256")
+        with open(key_path("testkey_rsa.pub"), "rb") as f:
+            public_key = f.read()
+
+        assert PyJWS().decode(token, public_key, ["RS256", "PS256"]) == b"payload"
+
+    def test_unverified_decode_does_not_warn(self) -> None:
+        decoded = PyJWS().decode(
+            self._hs256_token(),
+            self.secret,
+            ["HS256", "RS256"],
+            options={"verify_signature": False},
+        )
+        assert decoded == b"payload"
+
+    @no_crypto_required
+    def test_unregistered_asymmetric_algorithm_does_not_warn(self) -> None:
+        # Without cryptography, RS256 is not registered, so the list does not
+        # name an asymmetric algorithm this instance can use.
+        assert PyJWS().decode(self._hs256_token(), self.secret, ["HS256", "RS256"]) == (
+            b"payload"
+        )
+
+    @staticmethod
+    def _custom_algorithm(asymmetric: Optional[bool]) -> Any:
+        from jwt.algorithms import Algorithm
+
+        class Custom(Algorithm):
+            is_asymmetric = asymmetric
+
+            def prepare_key(self, key: object) -> object:
+                return key
+
+            def sign(self, msg: bytes, key: object) -> bytes:
+                return b""
+
+            def verify(self, msg: bytes, key: object, sig: bytes) -> bool:
+                return False
+
+            @staticmethod
+            def to_jwk(key_obj: object, as_dict: bool = False) -> Any:
+                raise NotImplementedError
+
+            @staticmethod
+            def from_jwk(jwk: object) -> object:
+                raise NotImplementedError
+
+        return Custom()
+
+    def test_built_in_algorithms_declare_is_asymmetric(self) -> None:
+        from jwt.algorithms import get_default_algorithms, requires_cryptography
+
+        algorithms = get_default_algorithms()
+
+        assert all(alg.is_asymmetric is not None for alg in algorithms.values())
+        assert {name for name, alg in algorithms.items() if alg.is_asymmetric} == (
+            requires_cryptography if has_crypto else set()
+        )
+
+    @crypto_required
+    def test_subclasses_of_built_in_algorithms_count(self) -> None:
+        from jwt.algorithms import HMACAlgorithm, RSAAlgorithm
+
+        class CustomHMAC(HMACAlgorithm):
+            pass
+
+        class CustomRSA(RSAAlgorithm):
+            pass
+
+        jws = PyJWS()
+        jws.register_algorithm("XH256", CustomHMAC(CustomHMAC.SHA256))
+        jws.register_algorithm("XR256", CustomRSA(CustomRSA.SHA256))
+        token = self._hs256_token()
+        hs_custom = jws.encode(b"payload", self.secret, algorithm="XH256")
+
+        with pytest.warns(RemovedInPyjwt3Warning):
+            assert jws.decode(token, self.secret, ["HS256", "XR256"]) == b"payload"
+        with pytest.warns(RemovedInPyjwt3Warning):
+            assert jws.decode(hs_custom, self.secret, ["XH256", "RS256"]) == b"payload"
+
+    @crypto_required
+    def test_custom_algorithm_declared_asymmetric_counts(self) -> None:
+        jws = PyJWS()
+        jws.register_algorithm("XX", self._custom_algorithm(True))
+
+        with pytest.warns(RemovedInPyjwt3Warning):
+            assert jws.decode(self._hs256_token(), self.secret, ["HS256", "XX"]) == (
+                b"payload"
+            )
+
+    @pytest.mark.parametrize("asymmetric", [False, None])
+    def test_custom_algorithm_not_declared_asymmetric_does_not_count(
+        self, asymmetric: Optional[bool]
+    ) -> None:
+        jws = PyJWS()
+        jws.register_algorithm("XX", self._custom_algorithm(asymmetric))
+
+        assert jws.decode(self._hs256_token(), self.secret, ["HS256", "XX"]) == (
+            b"payload"
+        )
+
+    @crypto_required
+    def test_typed_keys_do_not_warn(self) -> None:
+        from jwt import Key
+
+        with open(key_path("testkey_rsa.priv"), "rb") as f:
+            private_key = cast(
+                RSAPrivateKey, load_pem_private_key(f.read(), password=None)
+            )
+        rs256_token = PyJWS().encode(b"payload", private_key, algorithm="RS256")
+        mixed = ["HS256", "RS256"]
+        jwk = PyJWK.from_dict(
+            {"kty": "oct", "alg": "HS256", "k": base64url_encode(self.secret).decode()}
+        )
+
+        assert PyJWS().decode(self._hs256_token(), jwk, mixed) == b"payload"
+        assert (
+            PyJWS().decode(self._hs256_token(), Key.from_secret(self.secret), mixed)
+            == b"payload"
+        )
+        assert (
+            PyJWS().decode(rs256_token, private_key.public_key(), mixed) == b"payload"
+        )
+
+    @crypto_required
+    def test_stacklevel_points_at_the_caller(self) -> None:
+        import jwt
+
+        token = jwt.encode({"some": "payload"}, self.secret, algorithm="HS256")
+        mixed = ["HS256", "RS256"]
+        calls: list[Callable[[], object]] = [
+            lambda: jwt.decode(token, self.secret, algorithms=mixed),
+            lambda: jwt.decode_complete(token, self.secret, algorithms=mixed),
+            lambda: jwt.PyJWT().decode(token, self.secret, algorithms=mixed),
+            lambda: PyJWS().decode(token, self.secret, algorithms=mixed),
+            lambda: PyJWS().decode_complete(token, self.secret, algorithms=mixed),
+        ]
+
+        for call in calls:
+            with pytest.warns(RemovedInPyjwt3Warning) as record:
+                call()
+            assert len(record) == 1
+            assert record[0].filename == __file__
+
+    @crypto_required
+    def test_warning_does_not_depend_on_the_working_directory(
+        self, tmp_path: Any
+    ) -> None:
+        import os
+
+        import jwt
+
+        token = jwt.encode({"some": "payload"}, self.secret, algorithm="HS256")
+        # A caller whose code object has a relative filename, as in frozen
+        # apps, bytecode-only installs and code run with exec().
+        code = compile(
+            "result = decode(token, key, algorithms=['HS256', 'RS256'])",
+            "<string>",
+            "exec",
+        )
+        namespace: dict[str, Any] = {
+            "decode": jwt.decode,
+            "token": token,
+            "key": self.secret,
+        }
+        gone = tmp_path / "gone"
+        gone.mkdir()
+        cwd = os.getcwd()
+        os.chdir(gone)
+        try:
+            try:
+                gone.rmdir()
+            except OSError:
+                # Windows refuses to remove the working directory, so the
+                # failure this test guards against cannot happen there.
+                pytest.skip("the working directory cannot be removed here")
+            with warnings.catch_warnings(record=True) as record:
+                warnings.simplefilter("always")
+                exec(code, namespace)
+        finally:
+            os.chdir(cwd)
+
+        assert namespace["result"] == {"some": "payload"}
+        assert [w.category for w in record] == [RemovedInPyjwt3Warning]
+        assert record[0].filename == "<string>"

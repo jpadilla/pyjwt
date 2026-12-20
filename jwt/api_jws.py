@@ -2,12 +2,14 @@ from __future__ import annotations
 
 import binascii
 import json
+import sys
 import warnings
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from typing import TYPE_CHECKING, Any
 
 from .algorithms import (
     Algorithm,
+    HMACAlgorithm,
     get_default_algorithms,
     has_crypto,
     requires_cryptography,
@@ -25,10 +27,59 @@ from .utils import base64url_decode, base64url_encode
 from .warnings import InsecureKeyLengthWarning, RemovedInPyjwt3Warning
 
 if TYPE_CHECKING:
+    from types import FrameType
+
     from .algorithms import AllowedPrivateKeys, AllowedPublicKeys
     from .types import SigOptions
 
 _ALGORITHM_UNSET = object()
+
+_PACKAGE = __name__.partition(".")[0]
+
+
+def _mixes_hmac_and_asymmetric(
+    algorithms: Sequence[str], registry: dict[str, Algorithm]
+) -> bool:
+    """Whether ``algorithms`` admits both an HMAC algorithm and an asymmetric
+    one registered in ``registry``.
+
+    Uses the same ``name in algorithms`` test as the signature check, so a
+    ``str`` matches by substring there and here. A one-shot iterator is not
+    checked, because testing membership would consume it.
+    """
+    if isinstance(algorithms, Iterator):
+        return False
+    try:
+        algs = [alg for name, alg in registry.items() if name in algorithms]
+    except Exception:
+        # A container whose membership test fails for other names. The
+        # signature check still applies its own test to the token's alg.
+        return False
+    return any(isinstance(alg, HMACAlgorithm) for alg in algs) and any(
+        alg.is_asymmetric for alg in algs
+    )
+
+
+def _caller_stacklevel() -> int:
+    """The ``stacklevel`` that points a warning raised by our caller at the
+    first frame outside this package.
+
+    Frames are matched by module name, not file path, so this never touches
+    the file system and works for frozen or bytecode-only installs.
+    """
+    frame = sys._getframe(1)
+    level = 1
+    while frame.f_back is not None and _is_package_frame(frame):
+        frame = frame.f_back
+        level += 1
+    return level
+
+
+def _is_package_frame(frame: FrameType) -> bool:
+    module = frame.f_globals.get("__name__")
+    return isinstance(module, str) and module.partition(".")[0] == _PACKAGE
+
+
 _BASE64URL_ALPHABET = (
     b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
 )
@@ -264,6 +315,17 @@ class PyJWS:
                 'It is required that you pass in a value for the "algorithms" argument when calling decode().'
             )
 
+        if self._is_raw_key_with_mixed_algorithms(key, algorithms, verify_signature):
+            # PyJWT 3 raises InvalidAlgorithmError here instead.
+            warnings.warn(
+                "Passing a str/bytes key with an algorithms list that mixes HMAC and "
+                "asymmetric algorithms is deprecated and will raise "
+                "InvalidAlgorithmError in PyJWT 3. Use jwt.Key.from_secret() for an "
+                "HMAC secret or jwt.Key.load(..., algorithm=...) for a key.",
+                RemovedInPyjwt3Warning,
+                stacklevel=_caller_stacklevel(),
+            )
+
         payload, signing_input, header, signature = self._load(jwt)
 
         self._validate_headers(header)
@@ -326,6 +388,21 @@ class PyJWS:
             jwt, key, algorithms, options, detached_payload=detached_payload
         )
         return decoded["payload"]
+
+    def _is_raw_key_with_mixed_algorithms(
+        self,
+        key: object,
+        algorithms: Sequence[str] | None,
+        verify_signature: bool,
+    ) -> bool:
+        """Whether this decode lets the token's ``alg`` choose between HMAC
+        and an asymmetric family for one untyped ``str``/``bytes`` key."""
+        return bool(
+            verify_signature
+            and isinstance(key, (str, bytes))
+            and algorithms
+            and _mixes_hmac_and_asymmetric(algorithms, self._algorithms)
+        )
 
     def get_unverified_header(self, jwt: str | bytes) -> dict[str, Any]:
         """Returns back the JWT header parameters as a `dict`

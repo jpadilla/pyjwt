@@ -95,7 +95,10 @@ secret, even if some key or certificate loader would accept it.
 
 The check does not look for keys wrapped in, or mixed with, other bytes.
 When decoding with a ``str`` or ``bytes`` key, give ``algorithms`` a single
-family, so the token's ``alg`` header cannot choose how the key is used.
+family, so the token's ``alg`` header cannot choose how the key is used. A
+list that mixes HMAC with asymmetric algorithms for such a key is deprecated
+and will raise ``InvalidAlgorithmError`` in PyJWT 3. To be explicit about what
+a key is, use :class:`jwt.Key` (see :ref:`loading-keys-explicitly`).
 
 Specifying an Algorithm
 -----------------------

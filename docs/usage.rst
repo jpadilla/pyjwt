@@ -140,6 +140,24 @@ an ``algorithm`` other than the key's raises ``InvalidAlgorithmError``:
     ...
     jwt.exceptions.InvalidAlgorithmError: The specified alg value is not allowed
 
+.. note::
+
+    Decoding with a ``str`` or ``bytes`` key and an ``algorithms`` list that
+    mixes HMAC (HS\*) with asymmetric algorithms (RS\*, PS\*, ES\*, EdDSA)
+    emits ``RemovedInPyjwt3Warning``, and will raise ``InvalidAlgorithmError``
+    in PyJWT 3. Such a list lets the token's ``alg`` header decide whether the
+    key is a secret or a public key. Use a ``Key`` instead, or give
+    ``algorithms`` a single family. HMAC means ``HMACAlgorithm`` and its
+    subclasses. Asymmetric means any algorithm whose
+    :attr:`~jwt.algorithms.Algorithm.is_asymmetric` is ``True``, as for the
+    built-in RSA, RSA-PSS, EC and EdDSA classes and their subclasses.
+
+    Only algorithms registered on the ``PyJWS`` or ``PyJWT`` instance count.
+    Without ``cryptography`` no asymmetric algorithm is registered, so the
+    warning is never emitted. A ``str`` given as ``algorithms`` is matched by
+    substring, as in the signature check, so ``"RS256,HS256"`` counts as
+    mixed. A one-shot iterator, such as a generator, is not checked.
+
 Specifying Additional Headers
 -----------------------------
 

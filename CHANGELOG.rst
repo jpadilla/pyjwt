@@ -15,6 +15,20 @@ Added
   for PEM, OpenSSH or ``cryptography`` keys. ``jwt.encode`` and
   ``jwt.decode`` accept it as the ``key``, sign and verify only with its
   algorithm, and do not need ``algorithms`` for it.
+- ``Algorithm.is_asymmetric``, ``True`` for the built-in RSA, RSA-PSS, EC and
+  EdDSA algorithms and ``False`` for HMAC and ``none``.
+
+Deprecated
+~~~~~~~~~~
+
+- Decoding with a ``str``/``bytes`` key and an ``algorithms`` list that
+  mixes HMAC and asymmetric algorithms emits ``RemovedInPyjwt3Warning``.
+  PyJWT 3 will raise ``InvalidAlgorithmError`` instead. Use
+  ``jwt.Key.from_secret()`` or ``jwt.Key.load()``, or a single algorithm
+  family. ``HMACAlgorithm`` subclasses count as HMAC, and any algorithm
+  with ``is_asymmetric = True`` counts as asymmetric. Only algorithms
+  registered on the instance count, so without ``cryptography`` nothing
+  warns. A one-shot iterator given as ``algorithms`` is not checked.
 
 Fixed
 ~~~~~
