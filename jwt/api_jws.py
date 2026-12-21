@@ -24,7 +24,11 @@ from .exceptions import (
     InvalidTokenError,
 )
 from .utils import base64url_decode, base64url_encode
-from .warnings import InsecureKeyLengthWarning, RemovedInPyjwt3Warning
+from .warnings import (
+    InsecureAlgorithmsWarning,
+    InsecureKeyLengthWarning,
+    RemovedInPyjwt3Warning,
+)
 
 if TYPE_CHECKING:
     from types import FrameType
@@ -338,7 +342,7 @@ class PyJWS:
                 "asymmetric algorithms is deprecated and will raise "
                 "InvalidAlgorithmError in PyJWT 3. Use jwt.Key.from_secret() for an "
                 "HMAC secret or jwt.Key.load(..., algorithm=...) for a key.",
-                RemovedInPyjwt3Warning,
+                InsecureAlgorithmsWarning,
                 stacklevel=_caller_stacklevel(),
             )
 

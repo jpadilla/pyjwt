@@ -27,7 +27,7 @@ from .exceptions import (
     PyJWTError,
 )
 from .jwks_client import PyJWKClient
-from .warnings import InsecureKeyLengthWarning
+from .warnings import InsecureAlgorithmsWarning, InsecureKeyLengthWarning
 
 __version__ = "2.15.1"
 
@@ -59,6 +59,7 @@ __all__ = [
     "unregister_algorithm",
     "get_algorithm_by_name",
     # Warnings
+    "InsecureAlgorithmsWarning",
     "InsecureKeyLengthWarning",
     # Exceptions
     "DecodeError",

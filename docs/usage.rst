@@ -144,8 +144,9 @@ an ``algorithm`` other than the key's raises ``InvalidAlgorithmError``:
 
     Decoding with a ``str`` or ``bytes`` key and an ``algorithms`` list that
     mixes HMAC (HS\*) with asymmetric algorithms (RS\*, PS\*, ES\*, EdDSA)
-    emits ``RemovedInPyjwt3Warning``, and will raise ``InvalidAlgorithmError``
-    in PyJWT 3. Such a list lets the token's ``alg`` header decide whether the
+    emits :class:`~jwt.warnings.InsecureAlgorithmsWarning`, and will raise
+    ``InvalidAlgorithmError`` in PyJWT 3. The warning is a ``UserWarning``, so
+    Python shows it by default. Such a list lets the token's ``alg`` header decide whether the
     key is a secret or a public key. Use a ``Key`` instead, or give
     ``algorithms`` a single family. HMAC means ``HMACAlgorithm`` and its
     subclasses. Asymmetric means any algorithm whose

@@ -22,7 +22,8 @@ Deprecated
 ~~~~~~~~~~
 
 - Decoding with a ``str``/``bytes`` key and an ``algorithms`` list that
-  mixes HMAC and asymmetric algorithms emits ``RemovedInPyjwt3Warning``.
+  mixes HMAC and asymmetric algorithms emits the new
+  ``InsecureAlgorithmsWarning``, a ``UserWarning`` shown by default.
   PyJWT 3 will raise ``InvalidAlgorithmError`` instead. Use
   ``jwt.Key.from_secret()`` or ``jwt.Key.load()``, or a single algorithm
   family. ``HMACAlgorithm`` subclasses count as HMAC, and any algorithm

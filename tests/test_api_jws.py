@@ -17,7 +17,7 @@ from jwt.exceptions import (
     InvalidTokenError,
 )
 from jwt.utils import base64url_decode, base64url_encode
-from jwt.warnings import RemovedInPyjwt3Warning
+from jwt.warnings import InsecureAlgorithmsWarning, RemovedInPyjwt3Warning
 
 from .utils import crypto_required, key_path, no_crypto_required
 
@@ -1323,7 +1323,7 @@ class TestJWS:
 
 class TestMixedAlgorithmsDeprecation:
     """A str/bytes key with an algorithms list that mixes HMAC and asymmetric
-    algorithms emits RemovedInPyjwt3Warning."""
+    algorithms emits InsecureAlgorithmsWarning."""
 
     secret = b"0123456789abcdef0123456789abcdef"
 
@@ -1347,7 +1347,7 @@ class TestMixedAlgorithmsDeprecation:
     ) -> None:
         key = self.secret.decode() if as_str else self.secret
 
-        with pytest.warns(RemovedInPyjwt3Warning, match="jwt.Key.from_secret"):
+        with pytest.warns(InsecureAlgorithmsWarning, match="jwt.Key.from_secret"):
             assert PyJWS().decode(self._hs256_token(), key, algorithms) == b"payload"
 
     @crypto_required
@@ -1355,7 +1355,7 @@ class TestMixedAlgorithmsDeprecation:
         with open(key_path("testkey_rsa.priv"), "rb") as f:
             rs256_token = PyJWS().encode(b"payload", f.read(), algorithm="RS256")
 
-        with pytest.raises(InvalidKeyError), pytest.warns(RemovedInPyjwt3Warning):
+        with pytest.raises(InvalidKeyError), pytest.warns(InsecureAlgorithmsWarning):
             PyJWS().decode(rs256_token, self.secret, ["HS256", "RS256"])
 
     @pytest.mark.parametrize(
@@ -1370,7 +1370,7 @@ class TestMixedAlgorithmsDeprecation:
     @pytest.mark.parametrize("algorithms", ["RS256,HS256", "HS256 RS256"])
     def test_str_naming_both_families_warns(self, algorithms: str) -> None:
         # A str allow-list matches by substring, so it admits both families.
-        with pytest.warns(RemovedInPyjwt3Warning):
+        with pytest.warns(InsecureAlgorithmsWarning):
             assert PyJWS().decode(self._hs256_token(), self.secret, algorithms) == (
                 b"payload"
             )
@@ -1404,7 +1404,7 @@ class TestMixedAlgorithmsDeprecation:
 
         assert PyJWS().decode(token, self.secret, Allowed("HS256")) == b"payload"  # type: ignore[arg-type]
         if has_crypto:
-            with pytest.warns(RemovedInPyjwt3Warning):
+            with pytest.warns(InsecureAlgorithmsWarning):
                 PyJWS().decode(token, self.secret, Allowed("HS256", "RS256"))  # type: ignore[arg-type]
 
     def test_container_whose_membership_test_fails(self) -> None:
@@ -1417,6 +1417,10 @@ class TestMixedAlgorithmsDeprecation:
         assert PyJWS().decode(self._hs256_token(), self.secret, OnlyHS256()) == (  # type: ignore[arg-type]
             b"payload"
         )
+
+    def test_warning_is_shown_by_default(self) -> None:
+        assert issubclass(InsecureAlgorithmsWarning, UserWarning)
+        assert not issubclass(InsecureAlgorithmsWarning, DeprecationWarning)
 
     def test_unhashable_entry(self) -> None:
         algorithms = cast(list[str], [["other"], "HS256"])
@@ -1512,9 +1516,9 @@ class TestMixedAlgorithmsDeprecation:
         token = self._hs256_token()
         hs_custom = jws.encode(b"payload", self.secret, algorithm="XH256")
 
-        with pytest.warns(RemovedInPyjwt3Warning):
+        with pytest.warns(InsecureAlgorithmsWarning):
             assert jws.decode(token, self.secret, ["HS256", "XR256"]) == b"payload"
-        with pytest.warns(RemovedInPyjwt3Warning):
+        with pytest.warns(InsecureAlgorithmsWarning):
             assert jws.decode(hs_custom, self.secret, ["XH256", "RS256"]) == b"payload"
 
     @crypto_required
@@ -1522,7 +1526,7 @@ class TestMixedAlgorithmsDeprecation:
         jws = PyJWS()
         jws.register_algorithm("XX", self._custom_algorithm(True))
 
-        with pytest.warns(RemovedInPyjwt3Warning):
+        with pytest.warns(InsecureAlgorithmsWarning):
             assert jws.decode(self._hs256_token(), self.secret, ["HS256", "XX"]) == (
                 b"payload"
             )
@@ -1580,7 +1584,7 @@ class TestMixedAlgorithmsDeprecation:
         jws = PyJWS()
         jws.register_algorithm("XX", PerInstance(True))
 
-        with pytest.warns(RemovedInPyjwt3Warning):
+        with pytest.warns(InsecureAlgorithmsWarning):
             jws.decode(self._hs256_token(), self.secret, ["HS256", "XX"])
 
     def test_registering_algorithm_without_is_asymmetric_warns(self) -> None:
@@ -1650,7 +1654,7 @@ class TestMixedAlgorithmsDeprecation:
         ]
 
         for call in calls:
-            with pytest.warns(RemovedInPyjwt3Warning) as record:
+            with pytest.warns(InsecureAlgorithmsWarning) as record:
                 call()
             assert len(record) == 1
             assert record[0].filename == __file__
@@ -1694,5 +1698,5 @@ class TestMixedAlgorithmsDeprecation:
             os.chdir(cwd)
 
         assert namespace["result"] == {"some": "payload"}
-        assert [w.category for w in record] == [RemovedInPyjwt3Warning]
+        assert [w.category for w in record] == [InsecureAlgorithmsWarning]
         assert record[0].filename == "<string>"

@@ -3,7 +3,7 @@ import pytest
 import jwt
 from jwt.algorithms import get_default_algorithms
 from jwt.exceptions import InvalidKeyError
-from jwt.warnings import RemovedInPyjwt3Warning
+from jwt.warnings import InsecureAlgorithmsWarning
 
 from .utils import crypto_required
 
@@ -56,14 +56,14 @@ class TestAdvisory:
 
         # Both of the jwt tokens are validated as valid. The algorithms list
         # deliberately mixes HMAC and asymmetric algorithms, which warns.
-        with pytest.warns(RemovedInPyjwt3Warning):
+        with pytest.warns(InsecureAlgorithmsWarning):
             jwt.decode(
                 encoded_good,
                 pub_key_bytes,
                 algorithms=algorithm_names,
             )
 
-        with pytest.raises(InvalidKeyError), pytest.warns(RemovedInPyjwt3Warning):
+        with pytest.raises(InvalidKeyError), pytest.warns(InsecureAlgorithmsWarning):
             jwt.decode(
                 encoded_bad,
                 pub_key_bytes,
@@ -109,14 +109,14 @@ class TestAdvisory:
         algorithm_names = list(get_default_algorithms())
         # Both of the jwt tokens are validated as valid. The algorithms list
         # deliberately mixes HMAC and asymmetric algorithms, which warns.
-        with pytest.warns(RemovedInPyjwt3Warning):
+        with pytest.warns(InsecureAlgorithmsWarning):
             jwt.decode(
                 encoded_good,
                 ssh_key_bytes,
                 algorithms=algorithm_names,
             )
 
-        with pytest.raises(InvalidKeyError), pytest.warns(RemovedInPyjwt3Warning):
+        with pytest.raises(InvalidKeyError), pytest.warns(InsecureAlgorithmsWarning):
             jwt.decode(
                 encoded_bad,
                 ssh_key_bytes,
