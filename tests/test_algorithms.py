@@ -506,6 +506,18 @@ class TestAlgorithms:
             HMACAlgorithm(HMACAlgorithm.SHA256).prepare_key(key)
         _assert_cryptography_loads_ssh_public_key(key)
 
+    def test_hmac_prepare_key_rejects_x509_certificate_pem_label(self) -> None:
+        with open(key_path("testkey_rsa.cer"), "rb") as certificate_file:
+            key = certificate_file.read().replace(
+                b"CERTIFICATE-----", b"X509 CERTIFICATE-----"
+            )
+
+        # Refused with or without cryptography, like the other PEM labels.
+        with pytest.raises(InvalidKeyError):
+            HMACAlgorithm(HMACAlgorithm.SHA256).prepare_key(key)
+        if has_crypto:
+            assert x509.load_pem_x509_certificate(key) is not None
+
     @crypto_required
     def test_hmac_prepare_key_rejects_der_certificate(self) -> None:
         algo = HMACAlgorithm(HMACAlgorithm.SHA256)

@@ -111,6 +111,8 @@ _PEMS = {
     b"SSH2 PUBLIC KEY",
     b"SSH2 ENCRYPTED PRIVATE KEY",
     b"X509 CRL",
+    # An older certificate label that cryptography's PEM loader also accepts.
+    b"X509 CERTIFICATE",
 }
 
 # Accept PEM formatting variants that the cryptography loader accepts, while

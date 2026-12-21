@@ -82,7 +82,8 @@ secret, even if some key or certificate loader would accept it.
   ``ENCRYPTED PRIVATE KEY``, ``OPENSSH PRIVATE KEY``, ``DSA PRIVATE KEY``,
   ``RSA PRIVATE KEY``, ``RSA PUBLIC KEY``, ``EC PRIVATE KEY``,
   ``DH PARAMETERS``, ``NEW CERTIFICATE REQUEST``, ``CERTIFICATE REQUEST``,
-  ``SSH2 PUBLIC KEY``, ``SSH2 ENCRYPTED PRIVATE KEY`` or ``X509 CRL``.
+  ``SSH2 PUBLIC KEY``, ``SSH2 ENCRYPTED PRIVATE KEY``, ``X509 CRL`` or
+  ``X509 CERTIFICATE``.
 * An OpenSSH public key that starts at the first byte with one of these key
   types: ``ssh-ed25519``, ``ssh-rsa``, ``ssh-dss``, ``ecdsa-sha2-nistp256``,
   ``ecdsa-sha2-nistp384``, ``ecdsa-sha2-nistp521``,
