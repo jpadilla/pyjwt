@@ -29,6 +29,11 @@ if TYPE_CHECKING or bool(os.getenv("SPHINX_BUILD", "")):
 
     PreparedKey = Union[bytes, AllowedPublicKeys, AllowedPrivateKeys]
 
+if TYPE_CHECKING:
+    # api_jws imports this module, so these are imported only for typing.
+    from .api_jws import PyJWS
+    from .api_jwt import PyJWT
+
 
 class Key:
     """A prepared key bound to one algorithm.
@@ -74,7 +79,13 @@ class Key:
         return self._prepared
 
     @classmethod
-    def from_secret(cls, secret: str | bytes, algorithm: str = "HS256") -> Key:
+    def from_secret(
+        cls,
+        secret: str | bytes,
+        algorithm: str = "HS256",
+        *,
+        jws: PyJWS | PyJWT | None = None,
+    ) -> Key:
         """Use ``secret`` as an HMAC secret, exactly as given.
 
         The bytes are not inspected: a value that looks like a PEM, OpenSSH,
@@ -90,21 +101,30 @@ class Key:
         :param secret: The secret. A ``str`` is encoded as UTF-8.
         :type secret: str or bytes
         :param str algorithm: An HMAC algorithm: ``"HS256"`` (the default),
-            ``"HS384"`` or ``"HS512"``.
+            ``"HS384"`` or ``"HS512"``, or with ``jws``, any algorithm
+            registered on it whose class is
+            ``HMACAlgorithm`` or a subclass.
+        :param jws: A :py:class:`~jwt.api_jws.PyJWS` or
+            :py:class:`~jwt.api_jwt.PyJWT` instance to take ``algorithm`` from,
+            for an algorithm registered with ``PyJWS.register_algorithm()``.
+            The algorithm's ``prepare_key()`` is not called, so the secret is
+            used as given here too. By default, the built-in algorithms are
+            used.
         :rtype: Key
         :raises InvalidKeyError: if ``algorithm`` is not an HMAC algorithm, or
             the secret is empty or not ``str``/``bytes``.
         """
+        registry = _registry(jws)
         if not isinstance(algorithm, str):
             raise InvalidKeyError("The algorithm must be a str.")
 
-        # Every algorithm that needs cryptography is asymmetric, so refuse it
-        # here rather than report cryptography as missing. Past this point
-        # algorithm is a known name, so the error below can show it.
+        # Every built-in algorithm that needs cryptography is asymmetric, so
+        # refuse it here rather than report cryptography as missing. Past
+        # this point algorithm is a known name, so the error below can show it.
         alg_obj = (
             None
-            if algorithm in requires_cryptography
-            else _resolve_algorithm(algorithm)
+            if algorithm in requires_cryptography and algorithm not in registry
+            else _resolve_algorithm(algorithm, registry)
         )
         if not isinstance(alg_obj, HMACAlgorithm):
             raise InvalidKeyError(
@@ -134,6 +154,8 @@ class Key:
         cls,
         data: str | bytes | AllowedPublicKeys | AllowedPrivateKeys,
         algorithm: str,
+        *,
+        jws: PyJWS | PyJWT | None = None,
     ) -> Key:
         """Load a key for ``algorithm``, detecting its format.
 
@@ -149,13 +171,18 @@ class Key:
 
         :param data: The key material.
         :param str algorithm: The algorithm to bind the key to, e.g. ``"RS256"``.
+        :param jws: A :py:class:`~jwt.api_jws.PyJWS` or
+            :py:class:`~jwt.api_jwt.PyJWT` instance to take ``algorithm`` from,
+            for an algorithm registered with ``PyJWS.register_algorithm()``.
+            Its ``prepare_key()`` prepares ``data``. By default, the built-in
+            algorithms are used.
         :rtype: Key
         :raises InvalidKeyError: if the algorithm is unknown or ``"none"``, or
             ``data`` is not a valid key for it.
         :raises MissingCryptographyError: if the algorithm needs ``cryptography``
             and it is not installed.
         """
-        alg_obj = _resolve_algorithm(algorithm)
+        alg_obj = _resolve_algorithm(algorithm, _registry(jws))
         if isinstance(alg_obj, HMACAlgorithm) and not isinstance(data, (str, bytes)):
             raise InvalidKeyError(
                 f"{algorithm} needs a str or bytes secret, not {type(data).__name__}."
@@ -182,19 +209,35 @@ class Key:
         return f"<Key algorithm={self._algorithm_name!r}>"
 
 
-def _resolve_algorithm(algorithm: str) -> Algorithm:
+def _registry(jws: object) -> dict[str, Algorithm]:
+    """The algorithms a Key can be bound to: the built-in ones, or those
+    enabled or registered on a PyJWS or PyJWT instance."""
+    from .api_jws import PyJWS
+    from .api_jwt import PyJWT
+
+    if jws is None:
+        return get_default_algorithms()
+    if isinstance(jws, PyJWT):
+        jws = jws._jws
+    if not isinstance(jws, PyJWS):
+        raise TypeError(
+            f"jws must be a PyJWS or PyJWT instance, not {type(jws).__name__}."
+        )
+    # A copy, so registering on the instance meanwhile cannot break iterating it.
+    return jws._algorithms.copy()
+
+
+def _resolve_algorithm(algorithm: str, algorithms: dict[str, Algorithm]) -> Algorithm:
     if not isinstance(algorithm, str):
         raise InvalidKeyError("The algorithm must be a str.")
 
-    if not has_crypto and algorithm in requires_cryptography:
-        raise MissingCryptographyError(
-            f"{algorithm} requires 'cryptography' to be installed."
-        )
-
-    algorithms = get_default_algorithms()
     try:
         alg_obj = algorithms[algorithm]
     except KeyError:
+        if not has_crypto and algorithm in requires_cryptography:
+            raise MissingCryptographyError(
+                f"{algorithm} requires 'cryptography' to be installed."
+            ) from None
         # Not echoed: with swapped arguments, algorithm holds the key.
         names = ", ".join(name for name in algorithms if name != "none")
         raise InvalidKeyError(

@@ -140,6 +140,26 @@ an ``algorithm`` other than the key's raises ``InvalidAlgorithmError``:
     ...
     jwt.exceptions.InvalidAlgorithmError: The specified alg value is not allowed
 
+By default a ``Key`` uses the built-in algorithms. For an algorithm registered
+on a ``PyJWS`` instance with ``PyJWS.register_algorithm()``, pass the instance
+as ``jws``, and encode and decode with that instance:
+
+.. code-block:: python
+
+    jws = jwt.PyJWS()
+    jws.register_algorithm("XH256", CustomHMAC(CustomHMAC.SHA256))
+    key = jwt.Key.from_secret(secret, "XH256", jws=jws)
+    token = jws.encode(payload, key)
+
+The key is bound to the algorithm object the instance held when the key was
+made. Encoding and decoding refuse the key with ``InvalidAlgorithmError``
+unless the instance has the same algorithm (the same object, or one of the
+same class with the same settings) under the key's algorithm name, so a key
+made for one instance's custom ``HS256`` is not accepted by an instance with
+the built-in ``HS256``. ``Key.from_secret()`` does not call the algorithm's
+``prepare_key()``. Algorithms registered with the module-level
+``jwt.register_algorithm()`` cannot be used with a ``Key``.
+
 .. note::
 
     Decoding with a ``str`` or ``bytes`` key and an ``algorithms`` list that

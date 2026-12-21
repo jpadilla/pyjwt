@@ -14,7 +14,10 @@ Added
   ``Key.from_secret()`` for an HMAC secret used as given and ``Key.load()``
   for PEM, OpenSSH or ``cryptography`` keys. ``jwt.encode`` and
   ``jwt.decode`` accept it as the ``key``, sign and verify only with its
-  algorithm, and do not need ``algorithms`` for it.
+  algorithm, and do not need ``algorithms`` for it. Both take an optional
+  ``jws`` argument, a ``PyJWS`` or ``PyJWT`` instance, to use an algorithm
+  registered on it. An instance refuses a ``Key`` whose algorithm is not the
+  one it has under that name.
 - ``Algorithm.is_asymmetric``, ``True`` for the built-in RSA, RSA-PSS, EC and
   EdDSA algorithms and ``False`` for HMAC and ``none``.
 

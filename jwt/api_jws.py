@@ -70,6 +70,19 @@ def _mixes_hmac_and_asymmetric(
     )
 
 
+def _same_algorithm(a: Algorithm, b: Algorithm) -> bool:
+    """Whether ``a`` and ``b`` are the same algorithm: one object, or two
+    objects of one class with equal attributes."""
+    if a is b:
+        return True
+    return (
+        type(a) is type(b)
+        and hasattr(a, "__dict__")
+        and hasattr(b, "__dict__")
+        and vars(a) == vars(b)
+    )
+
+
 def _caller_stacklevel() -> int:
     """The ``stacklevel`` that points a warning raised by our caller at the
     first frame outside this package.
@@ -163,6 +176,17 @@ class PyJWS:
 
         del self._algorithms[alg_id]
         self._valid_algs.remove(alg_id)
+
+    def _check_key_algorithm(self, key: Key) -> None:
+        """Refuse a Key whose algorithm is not the one this instance has
+        under the key's algorithm name."""
+        registered = self._algorithms.get(key.algorithm_name)
+        if registered is None or not _same_algorithm(registered, key.Algorithm):
+            raise InvalidAlgorithmError(
+                f"The key's {key.algorithm_name!r} algorithm is not the one "
+                "this instance has under that name. Make the key with "
+                "jws=<this instance>."
+            )
 
     def get_algorithms(self) -> list[str]:
         """
@@ -286,6 +310,7 @@ class PyJWS:
         if isinstance(key, Key):
             if key.algorithm_name not in self._valid_algs:
                 raise NotImplementedError("Algorithm not supported")
+            self._check_key_algorithm(key)
             alg_obj = key.Algorithm
             # Already prepared by Key.from_secret() or Key.load().
             prepared_key = key.prepared
@@ -553,6 +578,7 @@ class PyJWS:
                     f"Token algorithm {alg!r} does not match the key's "
                     f"algorithm {key.algorithm_name!r}"
                 )
+            self._check_key_algorithm(key)
             alg_obj = key.Algorithm
             # Already prepared by Key.from_secret() or Key.load().
             prepared_key = key.prepared

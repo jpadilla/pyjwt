@@ -587,3 +587,130 @@ class TestEncodeHeaderAlg:
         token = jwt.encode(PAYLOAD, key, headers={"alg": "HS384"})
 
         assert jwt.get_unverified_header(token)["alg"] == "HS384"
+
+
+class TestInstanceAlgorithms:
+    """Key.from_secret() and Key.load() take algorithms from a PyJWS or PyJWT
+    instance when one is given."""
+
+    @staticmethod
+    def _jws_with_custom_hmac() -> PyJWS:
+        from jwt.algorithms import HMACAlgorithm
+
+        class CustomHMAC(HMACAlgorithm):
+            pass
+
+        jws = PyJWS()
+        jws.register_algorithm("XH256", CustomHMAC(CustomHMAC.SHA256))
+        return jws
+
+    def test_from_secret_with_custom_hmac(self) -> None:
+        jws = self._jws_with_custom_hmac()
+        key = Key.from_secret(SECRET, "XH256", jws=jws)
+
+        token = jws.encode(b"payload", key)
+
+        assert key.algorithm_name == "XH256"
+        assert type(key.Algorithm).__name__ == "CustomHMAC"
+        assert jws.get_unverified_header(token)["alg"] == "XH256"
+        assert jws.decode(token, key) == b"payload"
+
+    def test_default_instance_refuses_custom_key(self) -> None:
+        jws = self._jws_with_custom_hmac()
+        key = Key.from_secret(SECRET, "XH256", jws=jws)
+
+        with pytest.raises(InvalidAlgorithmError):
+            PyJWS().decode(jws.encode(b"payload", key), key)
+
+    def test_custom_name_needs_the_instance(self) -> None:
+        with pytest.raises(InvalidKeyError, match="Unsupported algorithm"):
+            Key.from_secret(SECRET, "XH256")
+
+    def test_pyjwt_instance(self) -> None:
+        from jwt.algorithms import HMACAlgorithm
+
+        class CustomHMAC(HMACAlgorithm):
+            pass
+
+        pyjwt = PyJWT()
+        pyjwt._jws.register_algorithm("XH256", CustomHMAC(CustomHMAC.SHA256))
+        key = Key.load(SECRET, "XH256", jws=pyjwt)
+
+        assert pyjwt.decode(pyjwt.encode(PAYLOAD, key), key) == PAYLOAD
+
+    @crypto_required
+    def test_load_with_custom_asymmetric(self) -> None:
+        from jwt.algorithms import RSAAlgorithm
+
+        class CustomRSA(RSAAlgorithm):
+            pass
+
+        jws = PyJWS()
+        jws.register_algorithm("XR256", CustomRSA(CustomRSA.SHA256))
+        private_key = Key.load(_read("testkey_rsa.priv"), "XR256", jws=jws)
+        public_key = Key.load(_read("testkey_rsa.pub"), "XR256", jws=jws)
+
+        token = jws.encode(b"payload", private_key)
+
+        assert jws.decode(token, public_key) == b"payload"
+        with pytest.raises(InvalidKeyError, match="HMAC"):
+            Key.from_secret(SECRET, "XR256", jws=jws)
+
+    def test_algorithm_disabled_on_the_instance(self) -> None:
+        jws = PyJWS(algorithms=["HS512"])
+
+        with pytest.raises(InvalidKeyError, match="Unsupported algorithm"):
+            Key.from_secret(SECRET, "HS256", jws=jws)
+        assert Key.from_secret(SECRET, "HS512", jws=jws).algorithm_name == "HS512"
+
+    def test_unsupported_name_lists_the_instance_algorithms(self) -> None:
+        jws = self._jws_with_custom_hmac()
+
+        with pytest.raises(InvalidKeyError, match="XH256"):
+            Key.load(SECRET, "nope", jws=jws)
+
+    @staticmethod
+    def _jws_with_sha512_as_hs256() -> PyJWS:
+        from jwt.algorithms import HMACAlgorithm
+
+        jws = PyJWS()
+        jws.unregister_algorithm("HS256")
+        jws.register_algorithm("HS256", HMACAlgorithm(HMACAlgorithm.SHA512))
+        return jws
+
+    def test_other_instance_refuses_a_key_for_a_different_algorithm(self) -> None:
+        custom = self._jws_with_sha512_as_hs256()
+        key = Key.from_secret(SECRET, "HS256", jws=custom)
+        token = custom.encode(b"payload", key)
+
+        with pytest.raises(InvalidAlgorithmError, match="not the one"):
+            PyJWS().decode(token, key)
+        with pytest.raises(InvalidAlgorithmError, match="not the one"):
+            PyJWS().encode(b"payload", key)
+        assert custom.decode(token, key) == b"payload"
+
+    def test_instance_refuses_a_default_key_for_a_different_algorithm(self) -> None:
+        custom = self._jws_with_sha512_as_hs256()
+        key = Key.from_secret(SECRET)
+        token = jwt.encode(PAYLOAD, key)
+
+        with pytest.raises(InvalidAlgorithmError, match="not the one"):
+            custom.decode(token, key)
+        with pytest.raises(InvalidAlgorithmError, match="not the one"):
+            custom.encode(b"payload", key)
+
+    def test_instances_with_equal_algorithms_accept_each_others_keys(self) -> None:
+        key = Key.from_secret(SECRET, jws=PyJWS())
+
+        assert PyJWS().decode(PyJWS().encode(b"payload", key), key) == b"payload"
+        assert jwt.decode(jwt.encode(PAYLOAD, key), key) == PAYLOAD
+
+    @pytest.mark.parametrize("jws", [object(), "HS256", None])
+    def test_jws_must_be_an_instance(self, jws: Any) -> None:
+        if jws is None:
+            assert Key.from_secret(SECRET, jws=jws).algorithm_name == "HS256"
+            return
+        with pytest.raises(TypeError, match="PyJWS or PyJWT"):
+            Key.from_secret(SECRET, jws=jws)
+        with pytest.raises(TypeError, match="PyJWS or PyJWT"):
+            Key.load(SECRET, "HS256", jws=jws)
