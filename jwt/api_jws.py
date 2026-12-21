@@ -125,6 +125,16 @@ class PyJWS:
         if not isinstance(alg_obj, Algorithm):
             raise TypeError("Object is not of type `Algorithm`")
 
+        if alg_obj.is_asymmetric is None:
+            # PyJWT 3 raises TypeError here instead.
+            warnings.warn(
+                f"{type(alg_obj).__name__} does not set is_asymmetric. "
+                "Registering an Algorithm that does not set is_asymmetric to "
+                "True or False is deprecated and will raise TypeError in PyJWT 3.",
+                RemovedInPyjwt3Warning,
+                stacklevel=2,
+            )
+
         self._algorithms[alg_id] = alg_obj
         self._valid_algs.add(alg_id)
 

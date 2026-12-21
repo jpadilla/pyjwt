@@ -1532,11 +1532,44 @@ class TestMixedAlgorithmsDeprecation:
         self, asymmetric: Optional[bool]
     ) -> None:
         jws = PyJWS()
-        jws.register_algorithm("XX", self._custom_algorithm(asymmetric))
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", RemovedInPyjwt3Warning)
+            jws.register_algorithm("XX", self._custom_algorithm(asymmetric))
 
         assert jws.decode(self._hs256_token(), self.secret, ["HS256", "XX"]) == (
             b"payload"
         )
+
+    def test_registering_algorithm_without_is_asymmetric_warns(self) -> None:
+        jws = PyJWS()
+
+        with pytest.warns(
+            RemovedInPyjwt3Warning, match="does not set is_asymmetric"
+        ) as record:
+            jws.register_algorithm("XX", self._custom_algorithm(None))
+
+        assert record[0].filename == __file__
+        assert "XX" in jws.get_algorithms()
+
+    @pytest.mark.parametrize("asymmetric", [False, True])
+    def test_registering_algorithm_with_is_asymmetric_does_not_warn(
+        self, asymmetric: bool
+    ) -> None:
+        PyJWS().register_algorithm("XX", self._custom_algorithm(asymmetric))
+
+    @crypto_required
+    def test_registering_subclass_of_built_in_does_not_warn(self) -> None:
+        from jwt.algorithms import HMACAlgorithm, RSAAlgorithm
+
+        class CustomHMAC(HMACAlgorithm):
+            pass
+
+        class CustomRSA(RSAAlgorithm):
+            pass
+
+        jws = PyJWS()
+        jws.register_algorithm("XH256", CustomHMAC(CustomHMAC.SHA256))
+        jws.register_algorithm("XR256", CustomRSA(CustomRSA.SHA256))
 
     @crypto_required
     def test_typed_keys_do_not_warn(self) -> None:
