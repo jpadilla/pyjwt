@@ -1,5 +1,6 @@
 import json
 import warnings
+from collections import deque
 from collections.abc import Callable, Iterator
 from decimal import Decimal
 from typing import Any, Optional, cast
@@ -1406,9 +1407,15 @@ class TestMixedAlgorithmsDeprecation:
             lambda: iter(["HS256", "RS256"]),
         ],
     )
+    @pytest.mark.filterwarnings(
+        "ignore:algorithms should be a collection:jwt.warnings.RemovedInPyjwt3Warning"
+    )
     def test_one_shot_iterables_are_not_consumed(self, make: Callable[[], Any]) -> None:
         assert PyJWS().decode(self._hs256_token(), self.secret, make()) == b"payload"
 
+    @pytest.mark.filterwarnings(
+        "ignore:algorithms should be a collection:jwt.warnings.RemovedInPyjwt3Warning"
+    )
     def test_container_with_only_contains(self) -> None:
         class Allowed:
             def __init__(self, *names: str) -> None:
@@ -1424,6 +1431,9 @@ class TestMixedAlgorithmsDeprecation:
             with pytest.warns(InsecureAlgorithmsWarning):
                 PyJWS().decode(token, self.secret, Allowed("HS256", "RS256"))  # type: ignore[arg-type]
 
+    @pytest.mark.filterwarnings(
+        "ignore:algorithms should be a collection:jwt.warnings.RemovedInPyjwt3Warning"
+    )
     def test_container_whose_membership_test_fails(self) -> None:
         class OnlyHS256:
             def __contains__(self, name: object) -> bool:
@@ -1435,6 +1445,9 @@ class TestMixedAlgorithmsDeprecation:
             b"payload"
         )
 
+    @pytest.mark.filterwarnings(
+        "ignore:algorithms should be a collection:jwt.warnings.RemovedInPyjwt3Warning"
+    )
     def test_iterable_without_membership_test_is_not_consumed(self) -> None:
         class OneShot:
             def __init__(self, *names: str) -> None:
@@ -1450,6 +1463,9 @@ class TestMixedAlgorithmsDeprecation:
         )
 
     @crypto_required
+    @pytest.mark.filterwarnings(
+        "ignore:algorithms should be a collection:jwt.warnings.RemovedInPyjwt3Warning"
+    )
     def test_container_failing_for_some_names_still_warns(self) -> None:
         class Strict:
             names = {"HS256", "RS256"}
@@ -1482,6 +1498,45 @@ class TestMixedAlgorithmsDeprecation:
     def test_warning_is_shown_by_default(self) -> None:
         assert issubclass(InsecureAlgorithmsWarning, UserWarning)
         assert not issubclass(InsecureAlgorithmsWarning, DeprecationWarning)
+
+    @pytest.mark.parametrize(
+        "make",
+        [
+            lambda: (name for name in ["HS256"]),
+            lambda: iter(["HS256"]),
+            lambda: _ContainsOnly("HS256"),
+            lambda: _IterableOnly("HS256"),
+        ],
+    )
+    def test_non_collection_algorithms_are_deprecated(
+        self, make: Callable[[], Any]
+    ) -> None:
+        with pytest.warns(
+            RemovedInPyjwt3Warning, match="should be a collection"
+        ) as record:
+            assert PyJWS().decode(self._hs256_token(), self.secret, make()) == (
+                b"payload"
+            )
+
+        assert record[0].filename == __file__
+
+    @pytest.mark.parametrize(
+        "algorithms",
+        [
+            ["HS256"],
+            ("HS256",),
+            {"HS256"},
+            frozenset(["HS256"]),
+            "HS256",
+            {"HS256": None},
+            {"HS256": None}.keys(),
+            deque(["HS256"]),
+        ],
+    )
+    def test_collections_are_not_deprecated(self, algorithms: Any) -> None:
+        assert PyJWS().decode(self._hs256_token(), self.secret, algorithms) == (
+            b"payload"
+        )
 
     def test_unhashable_entry(self) -> None:
         algorithms = cast(list[str], [["other"], "HS256"])
@@ -1761,3 +1816,19 @@ class TestMixedAlgorithmsDeprecation:
         assert namespace["result"] == {"some": "payload"}
         assert [w.category for w in record] == [InsecureAlgorithmsWarning]
         assert record[0].filename == "<string>"
+
+
+class _ContainsOnly:
+    def __init__(self, *names: str) -> None:
+        self.names = names
+
+    def __contains__(self, name: object) -> bool:
+        return name in self.names
+
+
+class _IterableOnly:
+    def __init__(self, *names: str) -> None:
+        self.names = names
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self.names)

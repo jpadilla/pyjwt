@@ -34,6 +34,10 @@ Deprecated
 - Registering an ``Algorithm`` that does not set ``is_asymmetric`` to
   ``True`` or ``False`` emits ``RemovedInPyjwt3Warning``. PyJWT 3 will
   raise ``TypeError`` instead.
+- Passing ``algorithms`` that is not a collection, such as a generator,
+  an iterator or an object with only ``__contains__``, emits
+  ``RemovedInPyjwt3Warning``. PyJWT 3 will raise ``TypeError`` instead.
+  Lists, tuples, sets, strings and other collections are unaffected.
 
 Fixed
 ~~~~~

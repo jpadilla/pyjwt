@@ -4,7 +4,7 @@ import binascii
 import json
 import sys
 import warnings
-from collections.abc import Container, Iterator, Sequence
+from collections.abc import Collection, Container, Iterator, Sequence
 from typing import TYPE_CHECKING, Any
 
 from .algorithms import (
@@ -341,6 +341,16 @@ class PyJWS:
         if verify_signature and not algorithms and not isinstance(key, (PyJWK, Key)):
             raise DecodeError(
                 'It is required that you pass in a value for the "algorithms" argument when calling decode().'
+            )
+
+        if algorithms is not None and not isinstance(algorithms, Collection):
+            # PyJWT 3 raises TypeError here instead.
+            warnings.warn(
+                "algorithms should be a collection, such as a list, tuple or "
+                f"set, not {type(algorithms).__name__}. Passing other objects is "
+                "deprecated and will raise TypeError in PyJWT 3.",
+                RemovedInPyjwt3Warning,
+                stacklevel=_caller_stacklevel(),
             )
 
         if self._is_raw_key_with_mixed_algorithms(key, algorithms, verify_signature):

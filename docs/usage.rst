@@ -160,7 +160,10 @@ an ``algorithm`` other than the key's raises ``InvalidAlgorithmError``:
     warning is never emitted. A ``str`` given as ``algorithms`` is matched by
     substring, as in the signature check, so ``"RS256,HS256"`` counts as
     mixed. An ``algorithms`` object without its own membership test, such as a
-    generator, is not checked, so it is never consumed.
+    generator, is not checked, so it is never consumed. Passing such an
+    object is deprecated: ``decode`` emits ``RemovedInPyjwt3Warning`` for any
+    ``algorithms`` that is not a collection, and PyJWT 3 will raise
+    ``TypeError``.
 
 Specifying Additional Headers
 -----------------------------
