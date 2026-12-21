@@ -529,3 +529,61 @@ class TestNoUnparsedAsymmetricKey:
     def test_from_secret_refuses_asymmetric_algorithm(self, algorithm: str) -> None:
         with pytest.raises(InvalidKeyError):
             Key.from_secret(_read("testkey_rsa.priv"), algorithm)
+
+
+class TestErrorsDoNotLeakKeyMaterial:
+    """Swapped arguments put the secret or key where the algorithm goes."""
+
+    SWAPPED = "my-secret-value"
+
+    def test_from_secret_with_swapped_arguments(self) -> None:
+        with pytest.raises(InvalidKeyError) as error:
+            Key.from_secret("HS256", self.SWAPPED)
+
+        assert self.SWAPPED not in str(error.value)
+        assert "HS256" in str(error.value)
+
+    def test_load_with_swapped_arguments(self) -> None:
+        pem = "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBg\n-----END PRIVATE KEY-----"
+        with pytest.raises(InvalidKeyError) as error:
+            Key.load("RS256", pem)
+
+        assert "MIIEvQIBADANBg" not in str(error.value)
+
+    @pytest.mark.parametrize("algorithm", ["RS256", "none"])
+    def test_known_names_are_still_named(self, algorithm: str) -> None:
+        with pytest.raises(InvalidKeyError, match=algorithm):
+            Key.from_secret(SECRET, algorithm)
+
+    def test_secret_that_is_not_utf8_text(self) -> None:
+        with pytest.raises(InvalidKeyError) as error:
+            Key.load("abc\ud800def", "HS256")
+
+        assert error.value.__cause__ is None
+        assert "\\ud800" not in str(error.value)
+
+
+class TestFromSecretErrors:
+    @pytest.mark.parametrize("algorithm", [["HS256"], b"HS256", None])
+    def test_non_str_algorithm(self, algorithm: Any) -> None:
+        with pytest.raises(InvalidKeyError):
+            Key.from_secret(SECRET, algorithm)
+
+    def test_str_secret_that_cannot_be_encoded(self) -> None:
+        with pytest.raises(InvalidKeyError, match="UTF-8"):
+            Key.from_secret("abc\ud800def")
+
+
+class TestEncodeHeaderAlg:
+    @pytest.mark.parametrize("alg", ["", None, 0, False])
+    def test_falsy_header_alg_raises(self, alg: Any) -> None:
+        key = Key.from_secret(SECRET)
+
+        with pytest.raises(InvalidAlgorithmError):
+            jwt.encode(PAYLOAD, key, headers={"alg": alg})
+
+    def test_matching_header_alg(self) -> None:
+        key = Key.from_secret(SECRET, "HS384")
+        token = jwt.encode(PAYLOAD, key, headers={"alg": "HS384"})
+
+        assert jwt.get_unverified_header(token)["alg"] == "HS384"

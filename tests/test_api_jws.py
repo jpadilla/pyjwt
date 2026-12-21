@@ -1540,12 +1540,53 @@ class TestMixedAlgorithmsDeprecation:
             b"payload"
         )
 
+    @pytest.mark.parametrize("value", ["yes", 1, 0])
+    def test_registering_algorithm_with_non_bool_is_asymmetric_warns(
+        self, value: Any
+    ) -> None:
+        jws = PyJWS()
+        with pytest.warns(RemovedInPyjwt3Warning, match="not True or False"):
+            jws.register_algorithm("XX", self._custom_algorithm(value))
+
+        # Only True counts as asymmetric.
+        assert jws.decode(self._hs256_token(), self.secret, ["HS256", "XX"]) == (
+            b"payload"
+        )
+
+    def test_is_asymmetric_set_per_instance(self) -> None:
+        from jwt.algorithms import Algorithm
+
+        class PerInstance(Algorithm):
+            def __init__(self, asymmetric: bool) -> None:
+                self.is_asymmetric = asymmetric
+
+            def prepare_key(self, key: object) -> object:
+                return key
+
+            def sign(self, msg: bytes, key: object) -> bytes:
+                return b""
+
+            def verify(self, msg: bytes, key: object, sig: bytes) -> bool:
+                return False
+
+            @staticmethod
+            def to_jwk(key_obj: object, as_dict: bool = False) -> Any:
+                raise NotImplementedError
+
+            @staticmethod
+            def from_jwk(jwk: object) -> object:
+                raise NotImplementedError
+
+        jws = PyJWS()
+        jws.register_algorithm("XX", PerInstance(True))
+
+        with pytest.warns(RemovedInPyjwt3Warning):
+            jws.decode(self._hs256_token(), self.secret, ["HS256", "XX"])
+
     def test_registering_algorithm_without_is_asymmetric_warns(self) -> None:
         jws = PyJWS()
 
-        with pytest.warns(
-            RemovedInPyjwt3Warning, match="does not set is_asymmetric"
-        ) as record:
+        with pytest.warns(RemovedInPyjwt3Warning, match="not True or False") as record:
             jws.register_algorithm("XX", self._custom_algorithm(None))
 
         assert record[0].filename == __file__

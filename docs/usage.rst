@@ -151,8 +151,8 @@ an ``algorithm`` other than the key's raises ``InvalidAlgorithmError``:
     subclasses. Asymmetric means any algorithm whose
     :attr:`~jwt.algorithms.Algorithm.is_asymmetric` is ``True``, as for the
     built-in RSA, RSA-PSS, EC and EdDSA classes and their subclasses.
-    ``register_algorithm()`` warns about an algorithm that leaves
-    ``is_asymmetric`` unset, and PyJWT 3 will refuse to register it.
+    ``register_algorithm()`` warns about an algorithm whose ``is_asymmetric``
+    is not ``True`` or ``False``, and PyJWT 3 will refuse to register it.
 
     Only algorithms registered on the ``PyJWS`` or ``PyJWT`` instance count.
     Without ``cryptography`` no asymmetric algorithm is registered, so the

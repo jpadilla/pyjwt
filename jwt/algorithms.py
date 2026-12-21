@@ -184,7 +184,7 @@ class Algorithm(ABC):
     #: Whether the algorithm signs with a private key and verifies with a
     #: public key. ``False`` for HMAC and ``none``. Subclasses must set it to
     #: ``True`` or ``False``; ``None`` means not declared.
-    is_asymmetric: ClassVar[bool | None] = None
+    is_asymmetric: bool | None = None
 
     # pyjwt-964: Validate to ensure the key passed in was decoded to the correct cryptography key family
     _crypto_key_types: tuple[type[AllowedKeys], ...] | None = None
@@ -297,7 +297,7 @@ class NoneAlgorithm(Algorithm):
     operations are required.
     """
 
-    is_asymmetric: ClassVar[bool | None] = False
+    is_asymmetric: bool | None = False
 
     def prepare_key(self, key: str | None) -> None:
         if key == "":
@@ -329,7 +329,7 @@ class HMACAlgorithm(Algorithm):
     and the specified hash function.
     """
 
-    is_asymmetric: ClassVar[bool | None] = False
+    is_asymmetric: bool | None = False
 
     SHA256: ClassVar[HashlibHash] = hashlib.sha256
     SHA384: ClassVar[HashlibHash] = hashlib.sha384
@@ -543,7 +543,7 @@ if has_crypto:
         RSASSA-PKCS-v1_5 and the specified hash function.
         """
 
-        is_asymmetric: ClassVar[bool | None] = True
+        is_asymmetric: bool | None = True
 
         SHA256: ClassVar[type[hashes.HashAlgorithm]] = hashes.SHA256
         SHA384: ClassVar[type[hashes.HashAlgorithm]] = hashes.SHA384
@@ -738,7 +738,7 @@ if has_crypto:
         ECDSA and the specified hash function
         """
 
-        is_asymmetric: ClassVar[bool | None] = True
+        is_asymmetric: bool | None = True
 
         SHA256: ClassVar[type[hashes.HashAlgorithm]] = hashes.SHA256
         SHA384: ClassVar[type[hashes.HashAlgorithm]] = hashes.SHA384
@@ -998,7 +998,7 @@ if has_crypto:
         This class requires ``cryptography>=2.6`` to be installed.
         """
 
-        is_asymmetric: ClassVar[bool | None] = True
+        is_asymmetric: bool | None = True
 
         _crypto_key_types = cast(
             tuple[type[AllowedKeys], ...],

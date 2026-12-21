@@ -56,7 +56,7 @@ def _mixes_hmac_and_asymmetric(
         # signature check still applies its own test to the token's alg.
         return False
     return any(isinstance(alg, HMACAlgorithm) for alg in algs) and any(
-        alg.is_asymmetric for alg in algs
+        alg.is_asymmetric is True for alg in algs
     )
 
 
@@ -125,12 +125,13 @@ class PyJWS:
         if not isinstance(alg_obj, Algorithm):
             raise TypeError("Object is not of type `Algorithm`")
 
-        if alg_obj.is_asymmetric is None:
+        if not isinstance(alg_obj.is_asymmetric, bool):
             # PyJWT 3 raises TypeError here instead.
             warnings.warn(
-                f"{type(alg_obj).__name__} does not set is_asymmetric. "
-                "Registering an Algorithm that does not set is_asymmetric to "
-                "True or False is deprecated and will raise TypeError in PyJWT 3.",
+                f"{type(alg_obj).__name__}.is_asymmetric is "
+                f"{alg_obj.is_asymmetric!r}, not True or False. Registering "
+                "such an Algorithm is deprecated and will raise TypeError in "
+                "PyJWT 3.",
                 RemovedInPyjwt3Warning,
                 stacklevel=2,
             )
@@ -218,6 +219,11 @@ class PyJWS:
             if headers_b64 is False:
                 is_payload_detached = True
 
+        if isinstance(key, Key):
+            # A falsy header alg is skipped above but still written into the
+            # token by header.update(headers), so check it as given.
+            if headers and "alg" in headers:
+                algorithm_ = headers["alg"]
         if isinstance(key, Key) and algorithm_ != key.algorithm_name:
             raise InvalidAlgorithmError(
                 f"Algorithm {algorithm_!r} does not match the key's "

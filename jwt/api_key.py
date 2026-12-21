@@ -95,8 +95,12 @@ class Key:
         :raises InvalidKeyError: if ``algorithm`` is not an HMAC algorithm, or
             the secret is empty or not ``str``/``bytes``.
         """
+        if not isinstance(algorithm, str):
+            raise InvalidKeyError("The algorithm must be a str.")
+
         # Every algorithm that needs cryptography is asymmetric, so refuse it
-        # here rather than report cryptography as missing.
+        # here rather than report cryptography as missing. Past this point
+        # algorithm is a known name, so the error below can show it.
         alg_obj = (
             None
             if algorithm in requires_cryptography
@@ -109,7 +113,12 @@ class Key:
             )
 
         if isinstance(secret, str):
-            secret_bytes = secret.encode("utf-8")
+            try:
+                secret_bytes = secret.encode("utf-8")
+            except UnicodeEncodeError:
+                raise InvalidKeyError(
+                    "The secret cannot be encoded as UTF-8. Pass bytes instead."
+                ) from None
         elif isinstance(secret, bytes):
             secret_bytes = secret
         else:
@@ -156,6 +165,12 @@ class Key:
             prepared: Any = alg_obj.prepare_key(data)
         except InvalidKeyError:
             raise
+        except UnicodeError:
+            # The error's message quotes part of the key.
+            raise InvalidKeyError(
+                f"Unable to load the key for {algorithm}: it cannot be encoded "
+                "as UTF-8."
+            ) from None
         except _LOAD_ERRORS as error:
             raise InvalidKeyError(
                 f"Unable to load the key for {algorithm}: {error}"
@@ -176,10 +191,16 @@ def _resolve_algorithm(algorithm: str) -> Algorithm:
             f"{algorithm} requires 'cryptography' to be installed."
         )
 
+    algorithms = get_default_algorithms()
     try:
-        alg_obj = get_default_algorithms()[algorithm]
+        alg_obj = algorithms[algorithm]
     except KeyError:
-        raise InvalidKeyError(f"Unsupported algorithm: {algorithm!r}") from None
+        # Not echoed: with swapped arguments, algorithm holds the key.
+        names = ", ".join(name for name in algorithms if name != "none")
+        raise InvalidKeyError(
+            f"Unsupported algorithm. The algorithm is the second argument and "
+            f"must be one of: {names}."
+        ) from None
 
     if isinstance(alg_obj, NoneAlgorithm):
         raise InvalidKeyError('A Key cannot use the "none" algorithm.')
