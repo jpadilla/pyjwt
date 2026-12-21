@@ -85,7 +85,9 @@ secret, even if some key or certificate loader would accept it.
   ``SSH2 PUBLIC KEY``, ``SSH2 ENCRYPTED PRIVATE KEY`` or ``X509 CRL``.
 * An OpenSSH public key that starts at the first byte with one of these key
   types: ``ssh-ed25519``, ``ssh-rsa``, ``ssh-dss``, ``ecdsa-sha2-nistp256``,
-  ``ecdsa-sha2-nistp384`` or ``ecdsa-sha2-nistp521``.
+  ``ecdsa-sha2-nistp384``, ``ecdsa-sha2-nistp521``,
+  ``sk-ssh-ed25519@openssh.com``, ``sk-ecdsa-sha2-nistp256@openssh.com`` or
+  ``ssh-mldsa44-ed25519``.
 * DER, only when ``cryptography`` is installed: a key whose whole content
   parses as a public key or an X.509 certificate. Without ``cryptography``,
   DER is not detected.

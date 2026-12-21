@@ -6,6 +6,8 @@ from contextlib import AbstractContextManager
 
 from jwt.utils import force_bytes, from_base64url_uint, is_ssh_key, to_base64url_uint
 
+from .utils import crypto_required
+
 
 @pytest.mark.parametrize(
     "inputval,expected",
@@ -55,6 +57,9 @@ def test_force_bytes_raises_error_on_invalid_object() -> None:
         b"ecdsa-sha2-nistp256",
         b"ecdsa-sha2-nistp384",
         b"ecdsa-sha2-nistp521",
+        b"sk-ssh-ed25519@openssh.com",
+        b"sk-ecdsa-sha2-nistp256@openssh.com",
+        b"ssh-mldsa44-ed25519",
     ),
 )
 def test_is_ssh_key(key_format: bytes) -> None:
@@ -74,3 +79,15 @@ def test_hmac_key_guard_docs_list_every_detected_format() -> None:
 
     for name in sorted(_PEMS | set(_SSH_KEY_FORMATS)):
         assert f"``{name.decode()}``" in text
+
+
+@crypto_required
+def test_is_ssh_key_covers_every_type_cryptography_loads() -> None:
+    from cryptography.hazmat.primitives.serialization import ssh
+
+    # A private table, so this skips if cryptography renames it.
+    key_formats = getattr(ssh, "_KEY_FORMATS", None)
+    if not isinstance(key_formats, dict):
+        pytest.skip("this cryptography has no OpenSSH key type table")
+
+    assert [name for name in key_formats if not is_ssh_key(name + b" any")] == []

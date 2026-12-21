@@ -139,6 +139,12 @@ _SSH_KEY_FORMATS = (
     b"ecdsa-sha2-nistp256",
     b"ecdsa-sha2-nistp384",
     b"ecdsa-sha2-nistp521",
+    # Security-key (FIDO) public keys, which cryptography also loads.
+    b"sk-ssh-ed25519@openssh.com",
+    b"sk-ecdsa-sha2-nistp256@openssh.com",
+    # Composite ML-DSA-44 and Ed25519 public keys, which cryptography also
+    # loads.
+    b"ssh-mldsa44-ed25519",
 )
 
 

@@ -14,9 +14,12 @@ from .utils import crypto_required, key_path, p192_required
 
 if has_crypto:
     from cryptography import x509
+    from cryptography.exceptions import UnsupportedAlgorithm
     from cryptography.hazmat.primitives.asymmetric.ec import (
+        SECP256R1,
         EllipticCurvePrivateKey,
         EllipticCurvePublicKey,
+        generate_private_key,
     )
     from cryptography.hazmat.primitives.asymmetric.ed448 import (
         Ed448PrivateKey,
@@ -33,9 +36,19 @@ if has_crypto:
     from cryptography.hazmat.primitives.serialization import (
         Encoding,
         PublicFormat,
+        load_ssh_public_key,
     )
 
     from jwt.algorithms import ECAlgorithm, OKPAlgorithm, RSAAlgorithm, RSAPSSAlgorithm
+
+
+def _assert_cryptography_loads_ssh_public_key(key: bytes) -> None:
+    """Check that the key is one cryptography loads, where this version of
+    cryptography supports its type."""
+    try:
+        assert load_ssh_public_key(key) is not None
+    except UnsupportedAlgorithm:
+        pytest.skip("this cryptography does not load this OpenSSH key type")
 
 
 class TestAlgorithms:
@@ -440,6 +453,58 @@ class TestAlgorithms:
 
         with pytest.raises(InvalidKeyError, match="asymmetric key"):
             algo.prepare_key(der_key)
+
+    @crypto_required
+    @pytest.mark.parametrize(
+        "key_type", ["sk-ssh-ed25519@openssh.com", "sk-ecdsa-sha2-nistp256@openssh.com"]
+    )
+    def test_hmac_prepare_key_rejects_security_key_ssh_public_key(
+        self, key_type: str
+    ) -> None:
+        def ssh_string(value: bytes) -> bytes:
+            return len(value).to_bytes(4, "big") + value
+
+        if key_type.startswith("sk-ssh-ed25519"):
+            point = (
+                Ed25519PrivateKey.generate()
+                .public_key()
+                .public_bytes(Encoding.Raw, PublicFormat.Raw)
+            )
+            fields = [point]
+        else:
+            point = (
+                generate_private_key(SECP256R1())
+                .public_key()
+                .public_bytes(Encoding.X962, PublicFormat.UncompressedPoint)
+            )
+            fields = [b"nistp256", point]
+        blob = b"".join(
+            ssh_string(field) for field in [key_type.encode(), *fields, b"ssh:"]
+        )
+        key = key_type.encode() + b" " + base64.b64encode(blob)
+
+        with pytest.raises(InvalidKeyError):
+            HMACAlgorithm(HMACAlgorithm.SHA256).prepare_key(key)
+        _assert_cryptography_loads_ssh_public_key(key)
+
+    @crypto_required
+    def test_hmac_prepare_key_rejects_mldsa44_ed25519_ssh_public_key(self) -> None:
+        def ssh_string(value: bytes) -> bytes:
+            return len(value).to_bytes(4, "big") + value
+
+        ed25519_point = (
+            Ed25519PrivateKey.generate()
+            .public_key()
+            .public_bytes(Encoding.Raw, PublicFormat.Raw)
+        )
+        key_type = b"ssh-mldsa44-ed25519"
+        # An ML-DSA-44 public key is 1312 bytes.
+        blob = ssh_string(key_type) + ssh_string(bytes(1312) + ed25519_point)
+        key = key_type + b" " + base64.b64encode(blob)
+
+        with pytest.raises(InvalidKeyError):
+            HMACAlgorithm(HMACAlgorithm.SHA256).prepare_key(key)
+        _assert_cryptography_loads_ssh_public_key(key)
 
     @crypto_required
     def test_hmac_prepare_key_rejects_der_certificate(self) -> None:
