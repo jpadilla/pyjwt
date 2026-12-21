@@ -246,6 +246,8 @@ class PyJWS:
         if headers:
             self._validate_headers(headers, encoding=True)
             header.update(headers)
+            # A falsy header alg is ignored above, so keep the alg that signs.
+            header["alg"] = algorithm_
 
         if not header["typ"]:
             del header["typ"]

@@ -1321,6 +1321,23 @@ class TestJWS:
             )
 
 
+class TestEncodeFalsyHeaderAlg:
+    @pytest.mark.parametrize("alg", ["", None, 0, False])
+    def test_token_alg_is_the_signing_alg(self, alg: Any) -> None:
+        secret = "a" * 32
+        jws = PyJWS()
+        token = jws.encode(b"payload", secret, algorithm="HS384", headers={"alg": alg})
+
+        assert jws.get_unverified_header(token)["alg"] == "HS384"
+        assert jws.decode(token, secret, algorithms=["HS384"]) == b"payload"
+
+    def test_unsecured_token(self) -> None:
+        jws = PyJWS()
+        token = jws.encode(b"payload", "", algorithm=None, headers={"alg": None})
+
+        assert jws.get_unverified_header(token)["alg"] == "none"
+
+
 class TestMixedAlgorithmsDeprecation:
     """A str/bytes key with an algorithms list that mixes HMAC and asymmetric
     algorithms emits InsecureAlgorithmsWarning."""

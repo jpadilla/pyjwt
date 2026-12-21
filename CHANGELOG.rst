@@ -58,6 +58,9 @@ Fixed
   unsupported type was and still is rejected rather than accepted
   (`#1316 <https://github.com/jpadilla/pyjwt/pull/1316>`__).
 
+- Encoding with a falsy ``alg`` header, such as ``None`` or ``""``, now
+  writes the algorithm the token is signed with, instead of the falsy
+  value.
 - ``PyJWK`` keys now respect algorithms disabled on a ``PyJWS``/``PyJWT``
   instance when decoding, raising ``InvalidAlgorithmError``, as raw keys
   and encoding already did.
