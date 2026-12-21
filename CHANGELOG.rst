@@ -71,6 +71,12 @@ Fixed
 - ``PyJWK`` keys now respect algorithms disabled on a ``PyJWS``/``PyJWT``
   instance when decoding, raising ``InvalidAlgorithmError``, as raw keys
   and encoding already did.
+- The HMAC raw-key check now also refuses OpenSSH security-key public keys
+  (``sk-ssh-ed25519@openssh.com`` and ``sk-ecdsa-sha2-nistp256@openssh.com``),
+  ML-DSA-44 and Ed25519 composite OpenSSH public keys
+  (``ssh-mldsa44-ed25519``) and PEM certificates labelled
+  ``X509 CERTIFICATE``, all of which ``cryptography`` loads as keys or
+  certificates.
 - Raise ``InvalidKeyError`` instead of ``UnsupportedAlgorithm`` when an EC
   key uses a curve the cryptography backend doesn't support, and skip the
   P-192 tests on such backends (`#1153 <https://github.com/jpadilla/pyjwt/issues/1153>`__).
