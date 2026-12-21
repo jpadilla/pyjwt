@@ -159,7 +159,8 @@ an ``algorithm`` other than the key's raises ``InvalidAlgorithmError``:
     Without ``cryptography`` no asymmetric algorithm is registered, so the
     warning is never emitted. A ``str`` given as ``algorithms`` is matched by
     substring, as in the signature check, so ``"RS256,HS256"`` counts as
-    mixed. A one-shot iterator, such as a generator, is not checked.
+    mixed. An ``algorithms`` object without its own membership test, such as a
+    generator, is not checked, so it is never consumed.
 
 Specifying Additional Headers
 -----------------------------

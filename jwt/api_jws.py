@@ -4,7 +4,7 @@ import binascii
 import json
 import sys
 import warnings
-from collections.abc import Iterator, Sequence
+from collections.abc import Container, Iterator, Sequence
 from typing import TYPE_CHECKING, Any
 
 from .algorithms import (
@@ -48,17 +48,23 @@ def _mixes_hmac_and_asymmetric(
     one registered in ``registry``.
 
     Uses the same ``name in algorithms`` test as the signature check, so a
-    ``str`` matches by substring there and here. A one-shot iterator is not
-    checked, because testing membership would consume it.
+    ``str`` matches by substring there and here. An object without its own
+    membership test is not checked, because ``in`` would iterate it and could
+    consume it.
     """
-    if isinstance(algorithms, Iterator):
+    if isinstance(algorithms, Iterator) or not isinstance(algorithms, Container):
         return False
-    try:
-        algs = [alg for name, alg in registry.items() if name in algorithms]
-    except Exception:
-        # A container whose membership test fails for other names. The
-        # signature check still applies its own test to the token's alg.
-        return False
+    algs = []
+    # A copy, because a membership test or another thread can change the
+    # registry while it is iterated.
+    for name, alg in registry.copy().items():
+        try:
+            if name in algorithms:
+                algs.append(alg)
+        except Exception:
+            # This name cannot be tested. The signature check still applies
+            # its own test to the token's alg.
+            continue
     return any(isinstance(alg, HMACAlgorithm) for alg in algs) and any(
         alg.is_asymmetric is True for alg in algs
     )

@@ -1,6 +1,6 @@
 import json
 import warnings
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from decimal import Decimal
 from typing import Any, Optional, cast
 
@@ -1417,6 +1417,50 @@ class TestMixedAlgorithmsDeprecation:
         assert PyJWS().decode(self._hs256_token(), self.secret, OnlyHS256()) == (  # type: ignore[arg-type]
             b"payload"
         )
+
+    def test_iterable_without_membership_test_is_not_consumed(self) -> None:
+        class OneShot:
+            def __init__(self, *names: str) -> None:
+                self.names = iter(names)
+
+            def __iter__(self) -> Iterator[str]:
+                return self.names
+
+        token = self._hs256_token()
+
+        assert PyJWS().decode(token, self.secret, OneShot("HS256", "RS256")) == (  # type: ignore[arg-type]
+            b"payload"
+        )
+
+    @crypto_required
+    def test_container_failing_for_some_names_still_warns(self) -> None:
+        class Strict:
+            names = {"HS256", "RS256"}
+
+            def __contains__(self, name: object) -> bool:
+                if name not in self.names:
+                    raise KeyError(name)
+                return True
+
+        with pytest.warns(InsecureAlgorithmsWarning):
+            PyJWS().decode(self._hs256_token(), self.secret, Strict())  # type: ignore[arg-type]
+
+    def test_registry_change_during_the_check(self) -> None:
+        from jwt.algorithms import HMACAlgorithm
+
+        jws = PyJWS()
+
+        class Registering(list[str]):
+            # Registers an algorithm the first time it is asked, as another
+            # thread could while the check runs.
+            def __contains__(self, name: object) -> bool:
+                if "XH256" not in jws.get_algorithms():
+                    jws.register_algorithm("XH256", HMACAlgorithm(HMACAlgorithm.SHA256))
+                return super().__contains__(name)
+
+        token = jws.encode(b"payload", self.secret, algorithm="HS256")
+
+        assert jws.decode(token, self.secret, Registering(["HS256"])) == b"payload"
 
     def test_warning_is_shown_by_default(self) -> None:
         assert issubclass(InsecureAlgorithmsWarning, UserWarning)

@@ -29,7 +29,8 @@ Deprecated
   family. ``HMACAlgorithm`` subclasses count as HMAC, and any algorithm
   with ``is_asymmetric = True`` counts as asymmetric. Only algorithms
   registered on the instance count, so without ``cryptography`` nothing
-  warns. A one-shot iterator given as ``algorithms`` is not checked.
+  warns. An ``algorithms`` object without its own membership test, such
+  as a generator, is not checked.
 - Registering an ``Algorithm`` that does not set ``is_asymmetric`` to
   ``True`` or ``False`` emits ``RemovedInPyjwt3Warning``. PyJWT 3 will
   raise ``TypeError`` instead.
