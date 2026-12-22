@@ -208,6 +208,13 @@ class TestJWT:
             token(header, b'{"ctx":{"role":"user","role":"admin"}}'),
             # Duplicate after unicode unescaping.
             token(header, b'{"sub":"alice","su\\u0062":"mallory"}'),
+            # A first value of null does not mask a duplicate.
+            token(header, b'{"sub":null,"sub":"mallory"}'),
+            # Duplicate alg header parameter names.
+            token(
+                b'{"alg":"none","alg":"HS256","typ":"JWT"}',
+                b'{"sub":"alice"}',
+            ),
             # Duplicate header parameter names.
             token(
                 b'{"alg":"HS256","kid":"key-a","kid":"key-b","typ":"JWT"}',
@@ -220,6 +227,18 @@ class TestJWT:
 
         with pytest.raises(DecodeError, match="Duplicate JSON member name"):
             pyjwt.get_unverified_header(duplicate_cases[-1])
+
+        with pytest.raises(DecodeError, match="Duplicate JSON member name"):
+            jwt.decode(
+                duplicate_cases[0], options={"verify_signature": False}
+            )
+
+        # Names differing only by case are distinct and still decode.
+        case_variant = token(header, b'{"sub":"alice","Sub":"mallory"}')
+        assert jwt.decode(case_variant, secret, algorithms=["HS256"]) == {
+            "sub": "alice",
+            "Sub": "mallory",
+        }
 
         # A token without duplicates still decodes.
         clean = token(header, b'{"sub":"alice","admin":false}')
