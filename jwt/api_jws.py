@@ -338,9 +338,7 @@ class PyJWS:
         if padding and len(segment) % 4 != 0:
             raise DecodeError(f"Invalid {name} padding")
 
-        if len(stripped) % 4 == 1 or any(
-            character not in _BASE64URL_ALPHABET for character in stripped
-        ):
+        if len(stripped) % 4 == 1 or stripped.translate(None, _BASE64URL_ALPHABET):
             raise DecodeError(f"Invalid {name} padding")
 
         try:

@@ -13,6 +13,9 @@ Fixed
 - Raise ``InvalidKeyError`` instead of ``UnsupportedAlgorithm`` when an EC
   key uses a curve the cryptography backend doesn't support, and skip the
   P-192 tests on such backends (`#1153 <https://github.com/jpadilla/pyjwt/issues/1153>`__).
+- Check the Base64URL alphabet of JWS segments with ``bytes.translate()``
+  instead of a per-character generator, restoring pre-2.14.0 decode speed on
+  large tokens (`#1306 <https://github.com/jpadilla/pyjwt/pull/1306>`__).
 
 Changed
 ~~~~~~~
