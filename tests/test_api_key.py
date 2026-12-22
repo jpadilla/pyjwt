@@ -622,9 +622,51 @@ class TestInstanceAlgorithms:
         with pytest.raises(InvalidAlgorithmError):
             PyJWS().decode(jws.encode(b"payload", key), key)
 
-    def test_custom_name_needs_the_instance(self) -> None:
+    def test_custom_name_needs_a_registration(self) -> None:
         with pytest.raises(InvalidKeyError, match="Unsupported algorithm"):
             Key.from_secret(SECRET, "XH256")
+
+    def test_default_uses_module_level_registrations(self) -> None:
+        from jwt.algorithms import HMACAlgorithm
+
+        class CustomHMAC(HMACAlgorithm):
+            pass
+
+        jwt.register_algorithm("XH256", CustomHMAC(CustomHMAC.SHA256))
+        try:
+            key = Key.from_secret(SECRET, "XH256")
+            loaded = Key.load(SECRET, "XH256")
+            token = jwt.encode(PAYLOAD, key)
+
+            assert type(key.Algorithm).__name__ == "CustomHMAC"
+            assert jwt.decode(token, key) == PAYLOAD
+            assert jwt.decode(token, loaded) == PAYLOAD
+        finally:
+            jwt.unregister_algorithm("XH256")
+
+        with pytest.raises(InvalidKeyError, match="Unsupported algorithm"):
+            Key.from_secret(SECRET, "XH256")
+
+    def test_default_follows_a_module_level_replacement(self) -> None:
+        from jwt.algorithms import HMACAlgorithm
+
+        jwt.unregister_algorithm("HS256")
+        jwt.register_algorithm("HS256", HMACAlgorithm(HMACAlgorithm.SHA512))
+        try:
+            key = Key.from_secret(SECRET)
+            token = jwt.encode(PAYLOAD, key)
+
+            assert jwt.decode(token, key) == PAYLOAD
+            with pytest.raises(InvalidAlgorithmError, match="not the one"):
+                PyJWS().decode(token, key)
+        finally:
+            jwt.unregister_algorithm("HS256")
+            jwt.register_algorithm("HS256", HMACAlgorithm(HMACAlgorithm.SHA256))
+
+        assert (
+            jwt.decode(jwt.encode(PAYLOAD, Key.from_secret(SECRET)), SECRET, ["HS256"])
+            == PAYLOAD
+        )
 
     def test_pyjwt_instance(self) -> None:
         from jwt.algorithms import HMACAlgorithm

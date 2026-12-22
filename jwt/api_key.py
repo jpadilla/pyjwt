@@ -7,7 +7,6 @@ from .algorithms import (
     Algorithm,
     HMACAlgorithm,
     NoneAlgorithm,
-    get_default_algorithms,
     has_crypto,
     requires_cryptography,
 )
@@ -108,8 +107,9 @@ class Key:
             :py:class:`~jwt.api_jwt.PyJWT` instance to take ``algorithm`` from,
             for an algorithm registered with ``PyJWS.register_algorithm()``.
             The algorithm's ``prepare_key()`` is not called, so the secret is
-            used as given here too. By default, the built-in algorithms are
-            used.
+            used as given here too. By default, the algorithms of
+            :func:`jwt.encode` and :func:`jwt.decode` are used: the built-in
+            ones and any added with ``jwt.register_algorithm()``.
         :rtype: Key
         :raises InvalidKeyError: if ``algorithm`` is not an HMAC algorithm, or
             the secret is empty or not ``str``/``bytes``.
@@ -174,8 +174,9 @@ class Key:
         :param jws: A :py:class:`~jwt.api_jws.PyJWS` or
             :py:class:`~jwt.api_jwt.PyJWT` instance to take ``algorithm`` from,
             for an algorithm registered with ``PyJWS.register_algorithm()``.
-            Its ``prepare_key()`` prepares ``data``. By default, the built-in
-            algorithms are used.
+            Its ``prepare_key()`` prepares ``data``. By default, the
+            algorithms of :func:`jwt.encode` and :func:`jwt.decode` are used:
+            the built-in ones and any added with ``jwt.register_algorithm()``.
         :rtype: Key
         :raises InvalidKeyError: if the algorithm is unknown or ``"none"``, or
             ``data`` is not a valid key for it.
@@ -210,13 +211,15 @@ class Key:
 
 
 def _registry(jws: object) -> dict[str, Algorithm]:
-    """The algorithms a Key can be bound to: the built-in ones, or those
-    enabled or registered on a PyJWS or PyJWT instance."""
-    from .api_jws import PyJWS
+    """The algorithms a Key can be bound to: those of the module-level
+    functions, or those enabled or registered on a PyJWS or PyJWT instance."""
+    from .api_jws import PyJWS, _jws_global_obj
     from .api_jwt import PyJWT
 
     if jws is None:
-        return get_default_algorithms()
+        # The instance behind jwt.encode(), jwt.decode() and
+        # jwt.register_algorithm().
+        jws = _jws_global_obj
     if isinstance(jws, PyJWT):
         jws = jws._jws
     if not isinstance(jws, PyJWS):
