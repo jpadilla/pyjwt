@@ -1248,7 +1248,6 @@ class TestJWT:
             jwt.decode(token, secret, algorithms=["HS256"])
 
 
-
 @pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
 def test_encode_rejects_non_finite_values(value: float) -> None:
     with pytest.raises(ValueError):

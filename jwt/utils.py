@@ -148,5 +148,3 @@ def is_ssh_key(key: bytes) -> bool:
 
 def reject_non_finite_json_constant(value: str) -> None:
     raise ValueError(f"Non-finite JSON value not allowed: {value}")
-
-

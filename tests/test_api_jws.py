@@ -1318,7 +1318,6 @@ class TestJWS:
             )
 
 
-
 @pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
 def test_encode_rejects_non_finite_header_values(value: float) -> None:
     with pytest.raises(ValueError):
@@ -1327,9 +1326,7 @@ def test_encode_rejects_non_finite_header_values(value: float) -> None:
 
 @pytest.mark.parametrize("constant", [b"NaN", b"Infinity", b"-Infinity"])
 def test_decode_rejects_non_finite_header_values(constant: bytes) -> None:
-    header = base64url_encode(
-        b'{"alg":"HS256","typ":"JWT","value":' + constant + b"}"
-    )
+    header = base64url_encode(b'{"alg":"HS256","typ":"JWT","value":' + constant + b"}")
     token = header + b"." + base64url_encode(b"{}") + b".signature"
     with pytest.raises(DecodeError):
         PyJWS().get_unverified_header(token)
