@@ -144,3 +144,7 @@ _SSH_KEY_FORMATS = (
 
 def is_ssh_key(key: bytes) -> bool:
     return key.startswith(_SSH_KEY_FORMATS)
+
+
+def reject_non_finite_json_constant(value: str) -> None:
+    raise ValueError(f"Non-finite JSON value not allowed: {value}")

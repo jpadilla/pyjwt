@@ -20,6 +20,7 @@ from .exceptions import (
     InvalidSubjectError,
     MissingRequiredClaimError,
 )
+from .utils import reject_non_finite_json_constant
 from .warnings import RemovedInPyjwt3Warning
 
 if TYPE_CHECKING or bool(os.getenv("SPHINX_BUILD", "")):
@@ -171,6 +172,7 @@ class PyJWT:
             payload,
             separators=(",", ":"),
             cls=json_encoder,
+            allow_nan=False,
         ).encode("utf-8")
 
     def decode_complete(
@@ -295,7 +297,9 @@ class PyJWT:
         payloads.
         """
         try:
-            payload: dict[str, Any] = json.loads(decoded["payload"])
+            payload: dict[str, Any] = json.loads(
+                decoded["payload"], parse_constant=reject_non_finite_json_constant
+            )
         except (ValueError, RecursionError) as e:
             raise DecodeError(f"Invalid payload string: {e}") from e
         if not isinstance(payload, dict):

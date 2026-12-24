@@ -369,7 +369,7 @@ class TestJWT:
             jwt.decode(example_jwt, "secret", algorithms=["HS256"])
 
     @pytest.mark.parametrize("claim", ["exp", "nbf", "iat"])
-    @pytest.mark.parametrize("value", [[1], {"a": 1}, None, float("inf")])
+    @pytest.mark.parametrize("value", [[1], {"a": 1}, None])
     def test_decode_raises_clean_error_if_claim_is_non_numeric_type(
         self, jwt: PyJWT, claim: str, value: object
     ) -> None:
@@ -1246,3 +1246,18 @@ class TestJWT:
 
         with pytest.raises(InvalidTokenError, match="Unsupported critical extension"):
             jwt.decode(token, secret, algorithms=["HS256"])
+
+
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
+def test_encode_rejects_non_finite_values(value: float) -> None:
+    with pytest.raises(ValueError):
+        PyJWT().encode({"value": value}, "secret")
+
+
+@pytest.mark.parametrize("constant", [b"NaN", b"Infinity", b"-Infinity"])
+def test_decode_rejects_non_finite_values(constant: bytes) -> None:
+    from jwt import PyJWS
+
+    token = PyJWS().encode(b'{"value": ' + constant + b"}", "secret")
+    with pytest.raises(DecodeError):
+        PyJWT().decode(token, "secret", algorithms=["HS256"])
