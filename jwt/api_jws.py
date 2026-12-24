@@ -20,7 +20,11 @@ from .exceptions import (
     InvalidSignatureError,
     InvalidTokenError,
 )
-from .utils import base64url_decode, base64url_encode
+from .utils import (
+    base64url_decode,
+    base64url_encode,
+    reject_non_finite_json_constant,
+)
 from .warnings import InsecureKeyLengthWarning, RemovedInPyjwt3Warning
 
 if TYPE_CHECKING:
@@ -182,7 +186,11 @@ class PyJWS:
             del header["b64"]
 
         json_header = json.dumps(
-            header, separators=(",", ":"), cls=json_encoder, sort_keys=sort_headers
+            header,
+            separators=(",", ":"),
+            cls=json_encoder,
+            sort_keys=sort_headers,
+            allow_nan=False,
         ).encode()
 
         segments.append(base64url_encode(json_header))
