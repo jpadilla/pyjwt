@@ -683,6 +683,50 @@ class TestPyJWKClient:
         assert not second.is_alive()
         assert opener.open.call_count == 1
 
+    def test_cached_kid_does_not_wait_for_unknown_kid_refresh(self) -> None:
+        url = "https://dev-87evx9ru.auth0.com/.well-known/jwks.json"
+        kid = "NEE1QURBOTM4MzI5RkFDNTYxOTU1MDg2ODgwQ0UzMTk1QjYyRkRFQw"
+        jwks_client = PyJWKClient(url, cooldown_duration=0)
+        with mocked_success_response(RESPONSE_DATA_WITH_MATCHING_KID):
+            jwks_client.get_jwk_set()
+
+        refresh_started = threading.Event()
+        release_refresh = threading.Event()
+        cached_done = threading.Event()
+        found: list[PyJWK] = []
+
+        def hanging_open(*args: object, **kwargs: object) -> None:
+            refresh_started.set()
+            release_refresh.wait(timeout=5)
+            raise URLError("timed out")
+
+        def unknown_lookup() -> None:
+            with pytest.raises(PyJWKClientConnectionError):
+                jwks_client.get_signing_key("unknown-kid")
+
+        def cached_lookup() -> None:
+            found.append(jwks_client.get_signing_key(kid))
+            cached_done.set()
+
+        with mock.patch("urllib.request.build_opener") as build_opener_mock:
+            build_opener_mock.return_value.open.side_effect = hanging_open
+            unknown = threading.Thread(target=unknown_lookup)
+            cached = threading.Thread(target=cached_lookup)
+            unknown.start()
+            try:
+                assert refresh_started.wait(timeout=5)
+                cached.start()
+                assert cached_done.wait(timeout=2)
+                assert unknown.is_alive()
+            finally:
+                release_refresh.set()
+                unknown.join(timeout=5)
+                if cached.ident is not None:
+                    cached.join(timeout=5)
+
+        assert [key.key_id for key in found] == [kid]
+        assert build_opener_mock.return_value.open.call_count == 1
+
     def test_unknown_kid_refresh_ignores_cooldown_when_cache_disabled(self) -> None:
         url = "https://dev-87evx9ru.auth0.com/.well-known/jwks.json"
         kid = "unknown-kid"
