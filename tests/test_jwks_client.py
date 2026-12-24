@@ -1227,3 +1227,46 @@ def test_fetch_data_override_filtered_oct_key_is_never_cached() -> None:
 
     assert jwks_client.jwk_set_cache is not None
     assert jwks_client.jwk_set_cache.get() is None
+
+
+OCT_KEY_SET = {
+    "keys": [{"kty": "oct", "use": "sig", "alg": "HS256", "kid": "k", "k": "c2VjcmV0"}]
+}
+
+
+@pytest.mark.parametrize("method", ["get", "is_expired"])
+def test_cache_read_survives_a_concurrent_clear(method: str) -> None:
+    # Another thread may clear the cache with `put(None)` while a read is
+    # in progress. The read finishes without AttributeError.
+    class ClearedDuringReadCache(JWKSetCache):
+        clear_on_read = False
+
+        def __getattribute__(self, name: str) -> Any:
+            value = super().__getattribute__(name)
+            if name == "jwk_set_with_timestamp" and self.clear_on_read:
+                self.clear_on_read = False
+                self.put(None)
+            return value
+
+    cache = ClearedDuringReadCache(300)
+    cache.put(OCT_KEY_SET)
+    cache.clear_on_read = True
+    if method == "get":
+        cache.get()
+    else:
+        assert cache.is_expired() is False
+    assert cache.get() is None
+
+
+def test_cache_get_on_an_empty_cache_does_not_ask_is_expired() -> None:
+    # `get()` on an empty cache returns None without calling `is_expired()`,
+    # so an override may assume an entry exists.
+    class EntryAssumingCache(JWKSetCache):
+        def is_expired(self) -> bool:
+            assert self.jwk_set_with_timestamp is not None
+            return super().is_expired()
+
+    cache = EntryAssumingCache(300)
+    assert cache.get() is None
+    cache.put(OCT_KEY_SET)
+    assert cache.get() is not None

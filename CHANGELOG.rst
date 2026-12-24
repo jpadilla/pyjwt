@@ -98,6 +98,9 @@ Fixed
   ``get_jwk_set()`` writes the cache, with the key set it built from
   ``fetch_data()``'s result. A failed refresh keeps the previously cached key
   set.
+- ``JWKSetCache.get()`` and ``JWKSetCache.is_expired()`` no longer raise
+  ``AttributeError`` when another thread clears the cache with
+  ``put(None)`` while they run.
 
 Changed
 ~~~~~~~
@@ -142,6 +145,9 @@ Changed
   warm or refresh the cache. A ``get_jwk_set()`` override that doesn't call
   ``super().get_jwk_set()`` now has to write the cache itself, and a
   replacement ``jwk_set_cache`` only receives parsed ``PyJWKSet`` values.
+  A ``fetch_data()`` override that checked the response by looking keys up
+  on its own client, or reading its cache, has to check the value
+  ``super().fetch_data()`` returns instead.
 - Add public ``jwt.decode`` regression coverage for AWS ALB-style padded
   ES256 tokens, including rejection of tampered payloads and signatures,
   in `#1211 <https://github.com/jpadilla/pyjwt/pull/1211>`__.

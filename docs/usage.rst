@@ -641,10 +641,11 @@ or a key set it rejects is never cached. To warm or refresh the cache, call
 cooldown. If a filtering client shares its ``jwk_set_cache`` with a client
 that doesn't filter, the other client can still cache the unfiltered key set.
 
-Don't call ``get_jwk_set()``, ``get_signing_keys()`` or ``get_signing_key()``
-on the same client from inside your override: the response isn't cached yet,
-so they can fetch again and call your override again. If you override ``get_jwk_set()`` without
-calling ``super().get_jwk_set()``, write the cache yourself with
+Inside your override, vet only the value ``super().fetch_data()`` returns.
+Don't call lookups on the same client or read its ``jwk_set_cache`` from inside
+the override: the response isn't cached yet, so they see the previous key set
+or fetch again and call your override again. If you override ``get_jwk_set()``
+without calling ``super().get_jwk_set()``, write the cache yourself with
 ``self.jwk_set_cache.put(jwk_set)``, or every lookup fetches. A replacement
 ``jwk_set_cache`` object receives only parsed ``PyJWKSet`` values in
 ``put()``.
