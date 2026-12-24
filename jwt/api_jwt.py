@@ -171,7 +171,8 @@ class PyJWT:
         return json.dumps(
             payload,
             separators=(",", ":"),
-            cls=json_encoder, allow_nan=False,
+            cls=json_encoder,
+            allow_nan=False,
         ).encode("utf-8")
 
     def decode_complete(
