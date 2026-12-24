@@ -105,7 +105,9 @@ class PyJWT:
 
         :param payload: JWT claims, e.g. ``dict(iss=..., aud=..., sub=...)``
         :type payload: dict[str, typing.Any]
-        :param key: a key suitable for the chosen algorithm:
+        :param key: a key suitable for the chosen algorithm. A :class:`Key`
+            from :meth:`Key.from_secret` or :meth:`Key.load` is preferred.
+            A raw key still works:
 
             * for **asymmetric algorithms**: PEM-formatted private key, a multiline string
             * for **symmetric algorithms**: plain string, sufficiently long for security

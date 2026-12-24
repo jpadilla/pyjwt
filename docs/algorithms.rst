@@ -58,13 +58,13 @@ of how public-key cryptography is used with regards to digital signatures.
 If you are unfamiliar, you may want to read
 `this article <https://en.wikipedia.org/wiki/Public-key_cryptography>`_.
 
-When using the RSASSA-PKCS1-v1_5 algorithms, the `key` argument in both
-``jwt.encode()`` and ``jwt.decode()`` (``"secret"`` in the examples) is expected to
-be either an RSA public or private key in PEM or SSH format. The type of key
-(private or public) depends on whether you are signing or verifying a token.
+When using the RSASSA-PKCS1-v1_5 algorithms, load the ``key`` for
+``jwt.encode()`` and ``jwt.decode()`` with :meth:`jwt.Key.load` from an RSA
+public or private key in PEM or SSH format. The type of key (private or
+public) depends on whether you are signing or verifying a token.
 
-When using the ECDSA algorithms, the ``key`` argument is expected to
-be an Elliptic Curve public or private key in PEM format. The type of key
+When using the ECDSA algorithms, load the ``key`` with :meth:`jwt.Key.load`
+from an Elliptic Curve public or private key in PEM format. The type of key
 (private or public) depends on whether you are signing or verifying.
 
 .. _hmac-key-guard:
@@ -97,22 +97,28 @@ secret, even if some key or certificate loader would accept it.
   with ``[`` and has a ``"kty"`` member.
 
 The check does not look for keys wrapped in, or mixed with, other bytes.
-When decoding with a ``str`` or ``bytes`` key, give ``algorithms`` a single
-family, so the token's ``alg`` header cannot choose how the key is used. A
-list that mixes HMAC with asymmetric algorithms for such a key is deprecated
-and will raise ``InvalidAlgorithmError`` in PyJWT 3. To be explicit about what
-a key is, use :class:`jwt.Key` (see :ref:`loading-keys-explicitly`).
+``str`` and ``bytes`` keys still work, but :class:`jwt.Key` is preferred,
+because it says what the key is (see :ref:`loading-keys-explicitly`). When
+decoding with a ``str`` or ``bytes`` key, give ``algorithms`` a single family,
+so the token's ``alg`` header cannot choose how the key is used. A list that
+mixes HMAC with asymmetric algorithms for such a key is deprecated and will
+raise ``InvalidAlgorithmError`` in PyJWT 3.
 
 Specifying an Algorithm
 -----------------------
-You can specify which algorithm you would like to use to sign the JWT
-by using the `algorithm` parameter:
+A :class:`jwt.Key` signs with the algorithm it was made for. You can also
+name that algorithm with the `algorithm` parameter; naming a different one
+raises ``InvalidAlgorithmError``:
 
 .. code-block:: pycon
 
-    >>> encoded = jwt.encode({"some": "payload"}, "secret", algorithm="HS512")
+    >>> import jwt
+    >>> key = jwt.Key.from_secret(
+    ...     b"a-64-byte-or-longer-shared-secret-for-HS512-signing-and-verifying", "HS512"
+    ... )
+    >>> encoded = jwt.encode({"some": "payload"}, key, algorithm="HS512")
     >>> print(encoded)
-    eyJhbGciOiJIUzUxMiIsInR5cCI6IkpXVCJ9.eyJzb21lIjoicGF5bG9hZCJ9.WTzLzFO079PduJiFIyzrOah54YaM8qoxH9fLMQoQhKtw3_fMGjImIOokijDkXVbyfBqhMo2GCNu4w9v7UXvnpA
+    eyJhbGciOiJIUzUxMiIsInR5cCI6IkpXVCJ9.eyJzb21lIjoicGF5bG9hZCJ9.yt4gHMSxeq9rpsnrbxB1oVr1HjwUxZKsSMBAt0N3v9kUyHEKrIe_XDApuhAZHXyEBxW5bmDQnxMVRdG30S8Nmw
 
 When decoding, you can also specify which algorithms you would like to permit
 when validating the JWT by using the `algorithms` parameter which takes a list
@@ -120,11 +126,13 @@ of allowed algorithms:
 
 .. code-block:: pycon
 
-    >>> jwt.decode(encoded, "secret", algorithms=["HS512", "HS256"])
+    >>> jwt.decode(encoded, key, algorithms=["HS512", "HS256"])
     {'some': 'payload'}
 
 In the above case, if the JWT has any value for its alg header other than
 HS512 or HS256, the claim will be rejected with an ``InvalidAlgorithmError``.
+A ``Key`` also rejects any algorithm but its own, so this key verifies only
+HS512 tokens. With a ``Key`` you can leave ``algorithms`` out.
 
 .. warning::
 

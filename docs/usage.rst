@@ -7,9 +7,9 @@ Encoding & Decoding Tokens with HS256
 .. code-block:: pycon
 
     >>> import jwt
-    >>> key = "secret"
-    >>> encoded = jwt.encode({"some": "payload"}, key, algorithm="HS256")
-    >>> jwt.decode(encoded, key, algorithms="HS256")
+    >>> key = jwt.Key.from_secret(b"a-32-byte-or-longer-shared-secret", "HS256")
+    >>> encoded = jwt.encode({"some": "payload"}, key)
+    >>> jwt.decode(encoded, key)
     {'some': 'payload'}
 
 Encoding & Decoding Tokens with RS256 (RSA)
@@ -20,30 +20,38 @@ RSA encoding and decoding require the ``cryptography`` module. See :ref:`install
 .. code-block:: pycon
 
     >>> import jwt
-    >>> private_key = b"-----BEGIN RSA PRIVATE KEY-----\nMIIEpAIBAAKCAQEAwhvqCC+37A+UXgcvDl+7nbVjDI3QErdZBkI1VypVBMkKKWHM\nNLMdHk0bIKL+1aDYTRRsCKBy9ZmSSX1pwQlO/3+gRs/MWG27gdRNtf57uLk1+lQI\n6hBDozuyBR0YayQDIx6VsmpBn3Y8LS13p4pTBvirlsdX+jXrbOEaQphn0OdQo0WD\noOwwsPCNCKoIMbUOtUCowvjesFXlWkwG1zeMzlD1aDDS478PDZdckPjT96ICzqe4\nO1Ok6fRGnor2UTmuPy0f1tI0F7Ol5DHAD6pZbkhB70aTBuWDGLDR0iLenzyQecmD\n4aU19r1XC9AHsVbQzxHrP8FveZGlV/nJOBJwFwIDAQABAoIBAFCVFBA39yvJv/dV\nFiTqe1HahnckvFe4w/2EKO65xTfKWiyZzBOotBLrQbLH1/FJ5+H/82WVboQlMATQ\nSsH3olMRYbFj/NpNG8WnJGfEcQpb4Vu93UGGZP3z/1B+Jq/78E15Gf5KfFm91PeQ\nY5crJpLDU0CyGwTls4ms3aD98kNXuxhCGVbje5lCARizNKfm/+2qsnTYfKnAzN+n\nnm0WCjcHmvGYO8kGHWbFWMWvIlkoZ5YubSX2raNeg+YdMJUHz2ej1ocfW0A8/tmL\nwtFoBSuBe1Z2ykhX4t6mRHp0airhyc+MO0bIlW61vU/cPGPos16PoS7/V08S7ZED\nX64rkyECgYEA4iqeJZqny/PjOcYRuVOHBU9nEbsr2VJIf34/I9hta/mRq8hPxOdD\n/7ES/ZTZynTMnOdKht19Fi73Sf28NYE83y5WjGJV/JNj5uq2mLR7t2R0ZV8uK8tU\n4RR6b2bHBbhVLXZ9gqWtu9bWtsxWOkG1bs0iONgD3k5oZCXp+IWuklECgYEA27bA\n7UW+iBeB/2z4x1p/0wY+whBOtIUiZy6YCAOv/HtqppsUJM+W9GeaiMpPHlwDUWxr\n4xr6GbJSHrspkMtkX5bL9e7+9zBguqG5SiQVIzuues9Jio3ZHG1N2aNrr87+wMiB\nxX6Cyi0x1asmsmIBO7MdP/tSNB2ebr8qM6/6mecCgYBA82ZJfFm1+8uEuvo6E9/R\nyZTbBbq5BaVmX9Y4MB50hM6t26/050mi87J1err1Jofgg5fmlVMn/MLtz92uK/hU\nS9V1KYRyLc3h8gQQZLym1UWMG0KCNzmgDiZ/Oa/sV5y2mrG+xF/ZcwBkrNgSkO5O\n7MBoPLkXrcLTCARiZ9nTkQKBgQCsaBGnnkzOObQWnIny1L7s9j+UxHseCEJguR0v\nXMVh1+5uYc5CvGp1yj5nDGldJ1KrN+rIwMh0FYt+9dq99fwDTi8qAqoridi9Wl4t\nIXc8uH5HfBT3FivBtLucBjJgOIuK90ttj8JNp30tbynkXCcfk4NmS23L21oRCQyy\nlmqNDQKBgQDRvzEB26isJBr7/fwS0QbuIlgzEZ9T3ZkrGTFQNfUJZWcUllYI0ptv\ny7ShHOqyvjsC3LPrKGyEjeufaM5J8EFrqwtx6UB/tkGJ2bmd1YwOWFHvfHgHCZLP\n34ZNURCvxRV9ZojS1zmDRBJrSo7+/K0t28hXbiaTOjJA18XAyyWmGg==\n-----END RSA PRIVATE KEY-----\n"
-    >>> public_key = b"-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAwhvqCC+37A+UXgcvDl+7\nnbVjDI3QErdZBkI1VypVBMkKKWHMNLMdHk0bIKL+1aDYTRRsCKBy9ZmSSX1pwQlO\n/3+gRs/MWG27gdRNtf57uLk1+lQI6hBDozuyBR0YayQDIx6VsmpBn3Y8LS13p4pT\nBvirlsdX+jXrbOEaQphn0OdQo0WDoOwwsPCNCKoIMbUOtUCowvjesFXlWkwG1zeM\nzlD1aDDS478PDZdckPjT96ICzqe4O1Ok6fRGnor2UTmuPy0f1tI0F7Ol5DHAD6pZ\nbkhB70aTBuWDGLDR0iLenzyQecmD4aU19r1XC9AHsVbQzxHrP8FveZGlV/nJOBJw\nFwIDAQAB\n-----END PUBLIC KEY-----\n"
-    >>> encoded = jwt.encode({"some": "payload"}, private_key, algorithm="RS256")
-    >>> jwt.decode(encoded, public_key, algorithms=["RS256"])
+    >>> private_key = jwt.Key.load(
+    ...     b"-----BEGIN RSA PRIVATE KEY-----\nMIIEpAIBAAKCAQEAwhvqCC+37A+UXgcvDl+7nbVjDI3QErdZBkI1VypVBMkKKWHM\nNLMdHk0bIKL+1aDYTRRsCKBy9ZmSSX1pwQlO/3+gRs/MWG27gdRNtf57uLk1+lQI\n6hBDozuyBR0YayQDIx6VsmpBn3Y8LS13p4pTBvirlsdX+jXrbOEaQphn0OdQo0WD\noOwwsPCNCKoIMbUOtUCowvjesFXlWkwG1zeMzlD1aDDS478PDZdckPjT96ICzqe4\nO1Ok6fRGnor2UTmuPy0f1tI0F7Ol5DHAD6pZbkhB70aTBuWDGLDR0iLenzyQecmD\n4aU19r1XC9AHsVbQzxHrP8FveZGlV/nJOBJwFwIDAQABAoIBAFCVFBA39yvJv/dV\nFiTqe1HahnckvFe4w/2EKO65xTfKWiyZzBOotBLrQbLH1/FJ5+H/82WVboQlMATQ\nSsH3olMRYbFj/NpNG8WnJGfEcQpb4Vu93UGGZP3z/1B+Jq/78E15Gf5KfFm91PeQ\nY5crJpLDU0CyGwTls4ms3aD98kNXuxhCGVbje5lCARizNKfm/+2qsnTYfKnAzN+n\nnm0WCjcHmvGYO8kGHWbFWMWvIlkoZ5YubSX2raNeg+YdMJUHz2ej1ocfW0A8/tmL\nwtFoBSuBe1Z2ykhX4t6mRHp0airhyc+MO0bIlW61vU/cPGPos16PoS7/V08S7ZED\nX64rkyECgYEA4iqeJZqny/PjOcYRuVOHBU9nEbsr2VJIf34/I9hta/mRq8hPxOdD\n/7ES/ZTZynTMnOdKht19Fi73Sf28NYE83y5WjGJV/JNj5uq2mLR7t2R0ZV8uK8tU\n4RR6b2bHBbhVLXZ9gqWtu9bWtsxWOkG1bs0iONgD3k5oZCXp+IWuklECgYEA27bA\n7UW+iBeB/2z4x1p/0wY+whBOtIUiZy6YCAOv/HtqppsUJM+W9GeaiMpPHlwDUWxr\n4xr6GbJSHrspkMtkX5bL9e7+9zBguqG5SiQVIzuues9Jio3ZHG1N2aNrr87+wMiB\nxX6Cyi0x1asmsmIBO7MdP/tSNB2ebr8qM6/6mecCgYBA82ZJfFm1+8uEuvo6E9/R\nyZTbBbq5BaVmX9Y4MB50hM6t26/050mi87J1err1Jofgg5fmlVMn/MLtz92uK/hU\nS9V1KYRyLc3h8gQQZLym1UWMG0KCNzmgDiZ/Oa/sV5y2mrG+xF/ZcwBkrNgSkO5O\n7MBoPLkXrcLTCARiZ9nTkQKBgQCsaBGnnkzOObQWnIny1L7s9j+UxHseCEJguR0v\nXMVh1+5uYc5CvGp1yj5nDGldJ1KrN+rIwMh0FYt+9dq99fwDTi8qAqoridi9Wl4t\nIXc8uH5HfBT3FivBtLucBjJgOIuK90ttj8JNp30tbynkXCcfk4NmS23L21oRCQyy\nlmqNDQKBgQDRvzEB26isJBr7/fwS0QbuIlgzEZ9T3ZkrGTFQNfUJZWcUllYI0ptv\ny7ShHOqyvjsC3LPrKGyEjeufaM5J8EFrqwtx6UB/tkGJ2bmd1YwOWFHvfHgHCZLP\n34ZNURCvxRV9ZojS1zmDRBJrSo7+/K0t28hXbiaTOjJA18XAyyWmGg==\n-----END RSA PRIVATE KEY-----\n",
+    ...     algorithm="RS256",
+    ... )
+    >>> public_key = jwt.Key.load(
+    ...     b"-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAwhvqCC+37A+UXgcvDl+7\nnbVjDI3QErdZBkI1VypVBMkKKWHMNLMdHk0bIKL+1aDYTRRsCKBy9ZmSSX1pwQlO\n/3+gRs/MWG27gdRNtf57uLk1+lQI6hBDozuyBR0YayQDIx6VsmpBn3Y8LS13p4pT\nBvirlsdX+jXrbOEaQphn0OdQo0WDoOwwsPCNCKoIMbUOtUCowvjesFXlWkwG1zeM\nzlD1aDDS478PDZdckPjT96ICzqe4O1Ok6fRGnor2UTmuPy0f1tI0F7Ol5DHAD6pZ\nbkhB70aTBuWDGLDR0iLenzyQecmD4aU19r1XC9AHsVbQzxHrP8FveZGlV/nJOBJw\nFwIDAQAB\n-----END PUBLIC KEY-----\n",
+    ...     algorithm="RS256",
+    ... )
+    >>> encoded = jwt.encode({"some": "payload"}, private_key)
+    >>> jwt.decode(encoded, public_key)
     {'some': 'payload'}
 
-If your private key needs a passphrase, you need to pass in a ``PrivateKey`` object from ``cryptography``.
+If your private key needs a passphrase, load it with ``cryptography`` and pass
+the resulting ``PrivateKey`` object to :meth:`jwt.Key.load`.
 
 .. code-block:: python
 
     from cryptography.hazmat.primitives import serialization
     from cryptography.hazmat.backends import default_backend
 
-    pem_bytes = b"-----BEGIN RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,C9C8F89EC68D15F26EB9B9695216C6DC\nE3lvX0dYjDxC0DIDitwNj+mEvU48Cqlp9esIeVmfcFmM6KpuQEA4asg/19kldbRq\ntOAYwmMuzz6GNYtX6sQXcStUE3pKMiMaTuP9WXzTc0boSYsGpGoQLtGv3h+0lkPu\nTGaktEhIfplAYlmsS/twr9Jh9QZjEs3dEMwpuF8A/iDZFeIE2thZL0bo38VWorgZ\nTCoOlC7qGtaeDvXXYrMvAUw3lN9A+DvxuPvbGqfqiHVBhxRcQEcR5p65lKP/V0WQ\nDe0AqCx1ghYGnExT7I4GLfr7Ux3F1UcVldPPsNeCTR/5YMOYDw7o5CZZ2TM39T33\nDBwfRhDqKe4bMUQcvcD54S2tfW7tEekm6mx5JwzW11sd0Gprj2uggDTOj3ce2yzM\nzl/dfbyFgh6v4jFeblIgvQ4VPg9nfCaRhatw5KXnfHBvmvdxlQ1Qp5P43ThXjI2a\njaJdm2lu1DLhf1OYGeQ0ytDDPzvhrZrdEJ8jbB3VCn4O/hvCtdsp7jVw2Djxmw2A\niRz2zlZJUlaytbi/DMpEVFwIzpuiDkpJ+ekzAsBbm/rGR/tjCEtHzVuoQNUWI93k\n0FML+Zzb6AkBWYjBXDZtzwJpMdNr8Vvh3krZySbRzQstqL2PYuNoSZ8/1xnnVqTV\nA0pDX7OS856AXQzQ1FRjjk/Jd0k6jGj8d7LzVgMnb8VknKvshlLmZDz8Sqa1coN4\n0Z1VfiT0Hzlk0fkoGtRjhSc3MB6ZLg7vVlY5vb4bRrTX79s/p8Y/OecYnGC6qhTi\n+VyJiMfwXyjFjIWYH8Y3G0QLkvOrTxLAY/3B2TU5wVSD7lfnPKOatMK1W0DHu5jp\nG9PPTzK9ol3v6Pk0prYg1fiApb6CCBUeZBvCIbJCzYrL/yBV/xYlCwAekLNGz9Vj\nNQUoiJqi27fOQi+ZXCrF7gYj8afo/xrg0tf7YqoOty8qfsozXzqwHKn+PcZOcqa5\n5rIqjLOO2f6KO2dxBeZK6zmzg7K/8RjvsNkEuXffec/nwnC10OVoMbE4wyPmNUQi\ndSuZ6xWBqiREjodLL+Ez/N1Qa52kuLSigrrSBTM2e42PWDV1sNW5V2wwlnolXFF6\n2Xp74WaGdnwF4Afrm7AnaBxdmfjk/a+c2uzPkZkpVnxrW3l8afphhKpRoTLzqDPp\nZGc5Fx9UZsmX18B8D1OGbf4aVLUkoqPPHbccCI+wByoAgIoq+y2391fP/Db6fY9A\nR4t2uuP2sNqDfYtzPYikePBXhYlldE1UHJ378g8pTiRHOI9BhuKIOIbVngPUYk4I\nwhYct2K84HjvR3iRnobK0UmmNOqtK0AtUqne+xaj1f3OwMZSvTUe7/jESgw1e1tn\nulKiWnKnmTSZkeTIp6itui2T7ewfNyitPtvnhoH1fBnMyUVACip0SLXp1fwQ7iCc\namPFFKo7p+C7P3l0ItegaMHywOSTBvK39DQTIpF9ml8VCQ+UyPOv/LnSJk1mbJN/\nc2Hdoj5dMa6T7ysIwZGEissJ/MEP+dpRs7VmCjWrHCDHfeAIO0n32g4zbzlNc/OA\nIdCXTvi4xUEn2n3JPt5Ba9qDUevaHSERlLxI+9a4ZaZeg4t+AzY0ur6+RWx+PaXB\n-----END RSA PRIVATE KEY-----\n"
+    pem_bytes = b"-----BEGIN RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,C9C8F89EC68D15F26EB9B9695216C6DC\n\nE3lvX0dYjDxC0DIDitwNj+mEvU48Cqlp9esIeVmfcFmM6KpuQEA4asg/19kldbRq\ntOAYwmMuzz6GNYtX6sQXcStUE3pKMiMaTuP9WXzTc0boSYsGpGoQLtGv3h+0lkPu\nTGaktEhIfplAYlmsS/twr9Jh9QZjEs3dEMwpuF8A/iDZFeIE2thZL0bo38VWorgZ\nTCoOlC7qGtaeDvXXYrMvAUw3lN9A+DvxuPvbGqfqiHVBhxRcQEcR5p65lKP/V0WQ\nDe0AqCx1ghYGnExT7I4GLfr7Ux3F1UcVldPPsNeCTR/5YMOYDw7o5CZZ2TM39T33\nDBwfRhDqKe4bMUQcvcD54S2tfW7tEekm6mx5JwzW11sd0Gprj2uggDTOj3ce2yzM\nzl/dfbyFgh6v4jFeblIgvQ4VPg9nfCaRhatw5KXnfHBvmvdxlQ1Qp5P43ThXjI2a\njaJdm2lu1DLhf1OYGeQ0ytDDPzvhrZrdEJ8jbB3VCn4O/hvCtdsp7jVw2Djxmw2A\niRz2zlZJUlaytbi/DMpEVFwIzpuiDkpJ+ekzAsBbm/rGR/tjCEtHzVuoQNUWI93k\n0FML+Zzb6AkBWYjBXDZtzwJpMdNr8Vvh3krZySbRzQstqL2PYuNoSZ8/1xnnVqTV\nA0pDX7OS856AXQzQ1FRjjk/Jd0k6jGj8d7LzVgMnb8VknKvshlLmZDz8Sqa1coN4\n0Z1VfiT0Hzlk0fkoGtRjhSc3MB6ZLg7vVlY5vb4bRrTX79s/p8Y/OecYnGC6qhTi\n+VyJiMfwXyjFjIWYH8Y3G0QLkvOrTxLAY/3B2TU5wVSD7lfnPKOatMK1W0DHu5jp\nG9PPTzK9ol3v6Pk0prYg1fiApb6CCBUeZBvCIbJCzYrL/yBV/xYlCwAekLNGz9Vj\nNQUoiJqi27fOQi+ZXCrF7gYj8afo/xrg0tf7YqoOty8qfsozXzqwHKn+PcZOcqa5\n5rIqjLOO2f6KO2dxBeZK6zmzg7K/8RjvsNkEuXffec/nwnC10OVoMbE4wyPmNUQi\ndSuZ6xWBqiREjodLL+Ez/N1Qa52kuLSigrrSBTM2e42PWDV1sNW5V2wwlnolXFF6\n2Xp74WaGdnwF4Afrm7AnaBxdmfjk/a+c2uzPkZkpVnxrW3l8afphhKpRoTLzqDPp\nZGc5Fx9UZsmX18B8D1OGbf4aVLUkoqPPHbccCI+wByoAgIoq+y2391fP/Db6fY9A\nR4t2uuP2sNqDfYtzPYikePBXhYlldE1UHJ378g8pTiRHOI9BhuKIOIbVngPUYk4I\nwhYct2K84HjvR3iRnobK0UmmNOqtK0AtUqne+xaj1f3OwMZSvTUe7/jESgw1e1tn\nulKiWnKnmTSZkeTIp6itui2T7ewfNyitPtvnhoH1fBnMyUVACip0SLXp1fwQ7iCc\namPFFKo7p+C7P3l0ItegaMHywOSTBvK39DQTIpF9ml8VCQ+UyPOv/LnSJk1mbJN/\nc2Hdoj5dMa6T7ysIwZGEissJ/MEP+dpRs7VmCjWrHCDHfeAIO0n32g4zbzlNc/OA\nIdCXTvi4xUEn2n3JPt5Ba9qDUevaHSERlLxI+9a4ZaZeg4t+AzY0ur6+RWx+PaXB\n-----END RSA PRIVATE KEY-----\n"
     passphrase = b"abc123"
 
     private_key = serialization.load_pem_private_key(
         pem_bytes, password=passphrase, backend=default_backend()
     )
-    encoded = jwt.encode({"some": "payload"}, private_key, algorithm="RS256")
+    key = jwt.Key.load(private_key, algorithm="RS256")
+    encoded = jwt.encode({"some": "payload"}, key)
 
 If you are repeatedly encoding with the same private key, reusing the same
-``RSAPrivateKey`` also has performance benefits because it avoids the
-CPU-intensive ``RSA_check_key`` primality test.
+``Key`` also has performance benefits: the key is loaded once, which avoids
+repeating the CPU-intensive ``RSA_check_key`` primality test.
 
 Encoding & Decoding Tokens with PS256 (RSA)
 -------------------------------------------
@@ -53,10 +61,16 @@ RSA encoding and decoding require the ``cryptography`` module. See :ref:`install
 .. code-block:: pycon
 
     >>> import jwt
-    >>> private_key = "-----BEGIN RSA PRIVATE KEY-----\nMIIEogIBAAKCAQEAuNhCS6bodtd+PvKqNj+tYZYqTNMDkf0rcptgHhecSsMP9Vay\n+6NvJk1tC+IajPaE4yRJVY4jFqEt3A0MJ9sKe5mWDYFmzW/L6VzQvQ+0nrMc1YTE\nDpOf7BQhlW5W0mDj5SwSR50Lxg/acb+SMWq6zmhuAoLRapH17K2RWONA2vr2frox\nJ6N9TGtrQHygDb0p9D6jPnXEe4y+zBuj6o0bCkJgCVNM+CU19xBepj5caetYV28/\n49yl5XPi93n1ATU+7aGAKxuvjudODuHhF/UsZScMFSHeZW367eQldTB2w9uoIIzW\nO46tKimr21zYifMimjwnBQ/PLDqc7HqY0Y/rLQIDAQABAoIBAAdu0CD7/Iu61/LE\nDfV8fgZXOYA5WVgSLCBsVbh1Y+2FsStBFJVrLwRanLCbo6GuJWMqNGC3ryWGebJI\nPAg7lfepEhBHodClAY1yvq9mOvHJa2Fn+KegEWWMMbAxQwCBW5NS6waXhBUE0i3n\ncYOB3TKA9IYuqH52kW22VQqT/imlWEb28pJJT49YfggmOOtAkrKerokO53lAfrJA\ntm8lYvxXnfnuYh7zI835RpZJ1PeaYrMqyAwT+StD9hPKGWGpN1gCJijjcK0aapvq\nMLET/JxMxxcLsINOeLtGhMKawmET3J/esJTumOE2L77MFG83rlCPbsSfLdSAI2WD\nSe3Q2ikCgYEA7JzmVrPh7G/oILLzIfk8GHFACRTtlE5SDEpFq+ARMprfcBXpkl+Q\naWqQ3vuSH7oiAQKlvo3We6XXohCMMDU2DyMaXiQMk73R83fMwbFnFcqFhbzx2zpm\nj/neHIViEi/N69SHPxl+vnUTfeVZptibNGS+ch3Ubawt3wCaWr+IdAcCgYEAx/19\ns5ryq2oTQCD5GfIqW73LAUly5RqENLvKHZ2z+mZ0pp7dc5449aDsHPLXLl1YC3mO\nlZZk+8Jh5yrpHyljiIYwh/1y0WsbungMlH6lG9JigcN8R2Tk9hWT7DQL0fm0dYoQ\njkwr/gJv6PW0piLsR0vsQQpm/F/ucZolVPQIoisCgYA5XXzWznvax/LeYqRhuzxf\nrK1axlEnYKmxwxwLJKLmwvejBB0B2Nt5Q1XmSdXOjWELH6oxfc/fYIDcEOj8ExqN\nJvSQmGrYMvBA9+2TlEAq31Pp7boxbYJKK8k23vu87wwcvgUgPj0lTdsw7bcDpYZT\neI1Xu3WyNUlVxJ6nm8IoZwKBgG6YPjVekKg+htrF4Tt58fa95E+X4JPVsBrBZqou\nFeN5WTTzUZ+odfNPxILVwC2BrTjbRgBvJPUcr6t4zWZQKxzKqHfrrt0kkDb0QHC2\nAHR8ScFc65NHtl5n3F+ZAJhjsGn3qeQnN4TGsEBx8C6XzXY4BDSLnhweqOvlxJNQ\nSJ31AoGAX/UN5xR6PlCgPw5HWfGd7+4sArkjA36DAXvrAgW/6/mxZZzoGA1swYdZ\nq2uGp38UEKkxKTrhR4J6eR5DsLAfl/KQBbNC42vqZwe9YrS4hNQFR14GwlyJhdLx\nKQD/JzHwNQN5+o+hy0lJavTw9NwAAb1ZzTgvq6fPwEG0b9hn0SI=\n-----END RSA PRIVATE KEY-----\n"
-    >>> public_key = "-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAuNhCS6bodtd+PvKqNj+t\nYZYqTNMDkf0rcptgHhecSsMP9Vay+6NvJk1tC+IajPaE4yRJVY4jFqEt3A0MJ9sK\ne5mWDYFmzW/L6VzQvQ+0nrMc1YTEDpOf7BQhlW5W0mDj5SwSR50Lxg/acb+SMWq6\nzmhuAoLRapH17K2RWONA2vr2froxJ6N9TGtrQHygDb0p9D6jPnXEe4y+zBuj6o0b\nCkJgCVNM+CU19xBepj5caetYV28/49yl5XPi93n1ATU+7aGAKxuvjudODuHhF/Us\nZScMFSHeZW367eQldTB2w9uoIIzWO46tKimr21zYifMimjwnBQ/PLDqc7HqY0Y/r\nLQIDAQAB\n-----END PUBLIC KEY-----\n"
-    >>> encoded = jwt.encode({"some": "payload"}, private_key, algorithm="PS256")
-    >>> jwt.decode(encoded, public_key, algorithms=["PS256"])
+    >>> private_key = jwt.Key.load(
+    ...     "-----BEGIN RSA PRIVATE KEY-----\nMIIEogIBAAKCAQEAuNhCS6bodtd+PvKqNj+tYZYqTNMDkf0rcptgHhecSsMP9Vay\n+6NvJk1tC+IajPaE4yRJVY4jFqEt3A0MJ9sKe5mWDYFmzW/L6VzQvQ+0nrMc1YTE\nDpOf7BQhlW5W0mDj5SwSR50Lxg/acb+SMWq6zmhuAoLRapH17K2RWONA2vr2frox\nJ6N9TGtrQHygDb0p9D6jPnXEe4y+zBuj6o0bCkJgCVNM+CU19xBepj5caetYV28/\n49yl5XPi93n1ATU+7aGAKxuvjudODuHhF/UsZScMFSHeZW367eQldTB2w9uoIIzW\nO46tKimr21zYifMimjwnBQ/PLDqc7HqY0Y/rLQIDAQABAoIBAAdu0CD7/Iu61/LE\nDfV8fgZXOYA5WVgSLCBsVbh1Y+2FsStBFJVrLwRanLCbo6GuJWMqNGC3ryWGebJI\nPAg7lfepEhBHodClAY1yvq9mOvHJa2Fn+KegEWWMMbAxQwCBW5NS6waXhBUE0i3n\ncYOB3TKA9IYuqH52kW22VQqT/imlWEb28pJJT49YfggmOOtAkrKerokO53lAfrJA\ntm8lYvxXnfnuYh7zI835RpZJ1PeaYrMqyAwT+StD9hPKGWGpN1gCJijjcK0aapvq\nMLET/JxMxxcLsINOeLtGhMKawmET3J/esJTumOE2L77MFG83rlCPbsSfLdSAI2WD\nSe3Q2ikCgYEA7JzmVrPh7G/oILLzIfk8GHFACRTtlE5SDEpFq+ARMprfcBXpkl+Q\naWqQ3vuSH7oiAQKlvo3We6XXohCMMDU2DyMaXiQMk73R83fMwbFnFcqFhbzx2zpm\nj/neHIViEi/N69SHPxl+vnUTfeVZptibNGS+ch3Ubawt3wCaWr+IdAcCgYEAx/19\ns5ryq2oTQCD5GfIqW73LAUly5RqENLvKHZ2z+mZ0pp7dc5449aDsHPLXLl1YC3mO\nlZZk+8Jh5yrpHyljiIYwh/1y0WsbungMlH6lG9JigcN8R2Tk9hWT7DQL0fm0dYoQ\njkwr/gJv6PW0piLsR0vsQQpm/F/ucZolVPQIoisCgYA5XXzWznvax/LeYqRhuzxf\nrK1axlEnYKmxwxwLJKLmwvejBB0B2Nt5Q1XmSdXOjWELH6oxfc/fYIDcEOj8ExqN\nJvSQmGrYMvBA9+2TlEAq31Pp7boxbYJKK8k23vu87wwcvgUgPj0lTdsw7bcDpYZT\neI1Xu3WyNUlVxJ6nm8IoZwKBgG6YPjVekKg+htrF4Tt58fa95E+X4JPVsBrBZqou\nFeN5WTTzUZ+odfNPxILVwC2BrTjbRgBvJPUcr6t4zWZQKxzKqHfrrt0kkDb0QHC2\nAHR8ScFc65NHtl5n3F+ZAJhjsGn3qeQnN4TGsEBx8C6XzXY4BDSLnhweqOvlxJNQ\nSJ31AoGAX/UN5xR6PlCgPw5HWfGd7+4sArkjA36DAXvrAgW/6/mxZZzoGA1swYdZ\nq2uGp38UEKkxKTrhR4J6eR5DsLAfl/KQBbNC42vqZwe9YrS4hNQFR14GwlyJhdLx\nKQD/JzHwNQN5+o+hy0lJavTw9NwAAb1ZzTgvq6fPwEG0b9hn0SI=\n-----END RSA PRIVATE KEY-----\n",
+    ...     algorithm="PS256",
+    ... )
+    >>> public_key = jwt.Key.load(
+    ...     "-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAuNhCS6bodtd+PvKqNj+t\nYZYqTNMDkf0rcptgHhecSsMP9Vay+6NvJk1tC+IajPaE4yRJVY4jFqEt3A0MJ9sK\ne5mWDYFmzW/L6VzQvQ+0nrMc1YTEDpOf7BQhlW5W0mDj5SwSR50Lxg/acb+SMWq6\nzmhuAoLRapH17K2RWONA2vr2froxJ6N9TGtrQHygDb0p9D6jPnXEe4y+zBuj6o0b\nCkJgCVNM+CU19xBepj5caetYV28/49yl5XPi93n1ATU+7aGAKxuvjudODuHhF/Us\nZScMFSHeZW367eQldTB2w9uoIIzWO46tKimr21zYifMimjwnBQ/PLDqc7HqY0Y/r\nLQIDAQAB\n-----END PUBLIC KEY-----\n",
+    ...     algorithm="PS256",
+    ... )
+    >>> encoded = jwt.encode({"some": "payload"}, private_key)
+    >>> jwt.decode(encoded, public_key)
     {'some': 'payload'}
 
 Encoding & Decoding Tokens with EdDSA (Ed25519)
@@ -67,10 +81,16 @@ EdDSA encoding and decoding require the ``cryptography`` module. See :ref:`insta
 .. code-block:: pycon
 
     >>> import jwt
-    >>> private_key = "-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEIPtUxyxlhjOWetjIYmc98dmB2GxpeaMPP64qBhZmG13r\n-----END PRIVATE KEY-----\n"
-    >>> public_key = "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA7p4c1IU6aA65FWn6YZ+Bya5dRbfd4P6d4a6H0u9+gCg=\n-----END PUBLIC KEY-----\n"
-    >>> encoded = jwt.encode({"some": "payload"}, private_key, algorithm="EdDSA")
-    >>> jwt.decode(encoded, public_key, algorithms=["EdDSA"])
+    >>> private_key = jwt.Key.load(
+    ...     "-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEIPtUxyxlhjOWetjIYmc98dmB2GxpeaMPP64qBhZmG13r\n-----END PRIVATE KEY-----\n",
+    ...     algorithm="EdDSA",
+    ... )
+    >>> public_key = jwt.Key.load(
+    ...     "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA7p4c1IU6aA65FWn6YZ+Bya5dRbfd4P6d4a6H0u9+gCg=\n-----END PUBLIC KEY-----\n",
+    ...     algorithm="EdDSA",
+    ... )
+    >>> encoded = jwt.encode({"some": "payload"}, private_key)
+    >>> jwt.decode(encoded, public_key)
     {'some': 'payload'}
 
 Encoding & Decoding Tokens with ES256 (ECDSA)
@@ -81,10 +101,16 @@ ECDSA encoding and decoding require the ``cryptography`` module. See :ref:`insta
 .. code-block:: pycon
 
     >>> import jwt
-    >>> private_key = b"-----BEGIN EC PRIVATE KEY-----\nMHcCAQEEIHAhM7P6HG3LgkDvgvfDeaMA6uELj+jEKWsSeOpS/SfYoAoGCCqGSM49\nAwEHoUQDQgAEXHVxB7s5SR7I9cWwry/JkECIRekaCwG3uOLCYbw5gVzn4dRmwMyY\nUJFcQWuFSfECRK+uQOOXD0YSEucBq0p5tA==\n-----END EC PRIVATE KEY-----\n"
-    >>> public_key = b"-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEXHVxB7s5SR7I9cWwry/JkECIReka\nCwG3uOLCYbw5gVzn4dRmwMyYUJFcQWuFSfECRK+uQOOXD0YSEucBq0p5tA==\n-----END PUBLIC KEY-----\n"
-    >>> encoded = jwt.encode({"some": "payload"}, private_key, algorithm="ES256")
-    >>> jwt.decode(encoded, public_key, algorithms=["ES256"])
+    >>> private_key = jwt.Key.load(
+    ...     b"-----BEGIN EC PRIVATE KEY-----\nMHcCAQEEIHAhM7P6HG3LgkDvgvfDeaMA6uELj+jEKWsSeOpS/SfYoAoGCCqGSM49\nAwEHoUQDQgAEXHVxB7s5SR7I9cWwry/JkECIRekaCwG3uOLCYbw5gVzn4dRmwMyY\nUJFcQWuFSfECRK+uQOOXD0YSEucBq0p5tA==\n-----END EC PRIVATE KEY-----\n",
+    ...     algorithm="ES256",
+    ... )
+    >>> public_key = jwt.Key.load(
+    ...     b"-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEXHVxB7s5SR7I9cWwry/JkECIReka\nCwG3uOLCYbw5gVzn4dRmwMyYUJFcQWuFSfECRK+uQOOXD0YSEucBq0p5tA==\n-----END PUBLIC KEY-----\n",
+    ...     algorithm="ES256",
+    ... )
+    >>> encoded = jwt.encode({"some": "payload"}, private_key)
+    >>> jwt.decode(encoded, public_key)
     {'some': 'payload'}
 
 
@@ -98,6 +124,10 @@ from the token's algorithm each time it is used. :class:`jwt.Key` is a key
 that is prepared once and bound to one algorithm. Encoding signs with that
 algorithm, and decoding accepts only tokens whose ``alg`` names it, so
 ``algorithms`` can be left out.
+
+A ``str`` or ``bytes`` key, or a ``cryptography`` key object, still works as
+the ``key`` of ``jwt.encode()`` and ``jwt.decode()``, but a ``Key`` is
+preferred, and the examples on this page use one.
 
 Use :meth:`jwt.Key.from_secret` for an HMAC secret. The bytes are used as
 given, with no format detection:
@@ -199,13 +229,13 @@ Specifying Additional Headers
 
 .. code-block:: pycon
 
+    >>> key = jwt.Key.from_secret(b"a-32-byte-or-longer-shared-secret", "HS256")
     >>> jwt.encode(
     ...     {"some": "payload"},
-    ...     "secret",
-    ...     algorithm="HS256",
+    ...     key,
     ...     headers={"kid": "230498151c214b788dd97f22b85410a5"},
     ... )
-    'eyJhbGciOiJIUzI1NiIsImtpZCI6IjIzMDQ5ODE1MWMyMTRiNzg4ZGQ5N2YyMmI4NTQxMGE1IiwidHlwIjoiSldUIn0.eyJzb21lIjoicGF5bG9hZCJ9.0n16c-shKKnw6gervyk1Dge35tvzbzQ_KCV3H3bgoJ0'
+    'eyJhbGciOiJIUzI1NiIsImtpZCI6IjIzMDQ5ODE1MWMyMTRiNzg4ZGQ5N2YyMmI4NTQxMGE1IiwidHlwIjoiSldUIn0.eyJzb21lIjoicGF5bG9hZCJ9.85E0sbZD-V6Cdi7FR2MP2hIQI9agNMgKghSFUm_nITw'
 
 
 By default the ``typ`` is attaching to the headers. In case when you don't need to pass this header to the token, you have to explicitly null it.
@@ -214,8 +244,7 @@ By default the ``typ`` is attaching to the headers. In case when you don't need 
 
     >>> jwt.encode(
     ...     {"some": "payload"},
-    ...     "secret",
-    ...     algorithm="HS256",
+    ...     key,
     ...     headers={"typ": None},
     ... )  # doctest: +ELLIPSIS
     'eyJhbGciOiJIUzI1NiJ9.eyJzb21lIjoicGF5bG9hZCJ9...'
@@ -249,8 +278,7 @@ key in the header.
 
     >>> encoded = jwt.encode(
     ...     {"some": "payload"},
-    ...     "secret",
-    ...     algorithm="HS256",
+    ...     key,
     ...     headers={"kid": "230498151c214b788dd97f22b85410a5"},
     ... )
     >>> jwt.get_unverified_header(encoded)
@@ -270,6 +298,12 @@ how they should be used. PyJWT supports these registered claim names:
  - "sub" (Subject) Claim
  - "jti" (JWT ID) Claim
 
+The examples in this section sign and verify with this key:
+
+.. code-block:: pycon
+
+    >>> key = jwt.Key.from_secret(b"a-32-byte-or-longer-shared-secret", "HS256")
+
 Expiration Time Claim (exp)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -287,8 +321,8 @@ datetime, which will be converted into an int. For example:
 .. code-block:: pycon
 
     >>> from datetime import datetime, timezone
-    >>> token = jwt.encode({"exp": 1371720939}, "secret")
-    >>> token = jwt.encode({"exp": datetime.now(tz=timezone.utc)}, "secret")
+    >>> token = jwt.encode({"exp": 1371720939}, key)
+    >>> token = jwt.encode({"exp": datetime.now(tz=timezone.utc)}, key)
 
 Expiration time is automatically verified in `jwt.decode()` and raises
 `jwt.ExpiredSignatureError` if the expiration time is in the past:
@@ -296,7 +330,7 @@ Expiration time is automatically verified in `jwt.decode()` and raises
 .. code-block:: pycon
 
     >>> try:
-    ...     jwt.decode(token, "secret", algorithms=["HS256"])
+    ...     jwt.decode(token, key)
     ... except jwt.ExpiredSignatureError:
     ...     print("expired")
     ...
@@ -321,20 +355,18 @@ you can set a leeway of 5 seconds in order to have some margin:
     >>> payload = {
     ...     "exp": datetime.datetime.now(tz=timezone.utc) + datetime.timedelta(seconds=1)
     ... }
-    >>> token = jwt.encode(payload, "secret")
+    >>> token = jwt.encode(payload, key)
     >>> time.sleep(2)
     >>> # JWT payload is now expired
     >>> # But with some leeway, it will still validate
-    >>> decoded = jwt.decode(token, "secret", leeway=5, algorithms=["HS256"])
+    >>> decoded = jwt.decode(token, key, leeway=5)
 
 Instead of specifying the leeway as a number of seconds, a `datetime.timedelta`
 instance can be used. The last line in the example above is equivalent to:
 
 .. code-block:: pycon
 
-    >>> decoded = jwt.decode(
-    ...     token, "secret", leeway=datetime.timedelta(seconds=5), algorithms=["HS256"]
-    ... )
+    >>> decoded = jwt.decode(token, key, leeway=datetime.timedelta(seconds=5))
 
 Not Before Time Claim (nbf)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -351,8 +383,8 @@ The `nbf` claim works similarly to the `exp` claim above.
 
 .. code-block:: pycon
 
-    >>> token = jwt.encode({"nbf": 1371720939}, "secret")
-    >>> token = jwt.encode({"nbf": datetime.datetime.now(tz=timezone.utc)}, "secret")
+    >>> token = jwt.encode({"nbf": 1371720939}, key)
+    >>> token = jwt.encode({"nbf": datetime.datetime.now(tz=timezone.utc)}, key)
 
 The `nbf` claim also supports the leeway feature similar to the `exp` claim. This
 allows you to validate a “not before” time that is slightly in the future. Using
@@ -366,10 +398,10 @@ synchronization between the token issuer and the validator is imprecise.
     >>> payload = {
     ...     "nbf": datetime.datetime.now(tz=timezone.utc) - datetime.timedelta(seconds=3)
     ... }
-    >>> token = jwt.encode(payload, "secret")
+    >>> token = jwt.encode(payload, key)
     >>> # JWT payload is not valid yet
     >>> # But with some leeway, it will still validate
-    >>> decoded = jwt.decode(token, "secret", leeway=5, algorithms=["HS256"])
+    >>> decoded = jwt.decode(token, key, leeway=5)
 
 
 Issuer Claim (iss)
@@ -383,9 +415,9 @@ Issuer Claim (iss)
 .. code-block:: pycon
 
     >>> payload = {"some": "payload", "iss": "urn:foo"}
-    >>> token = jwt.encode(payload, "secret")
+    >>> token = jwt.encode(payload, key)
     >>> try:
-    ...     jwt.decode(token, "secret", issuer="urn:invalid", algorithms=["HS256"])
+    ...     jwt.decode(token, key, issuer="urn:invalid")
     ... except jwt.InvalidIssuerError:
     ...     print("invalid issuer")
     ...
@@ -409,9 +441,9 @@ sensitive strings, each containing a StringOrURI value.
 .. code-block:: pycon
 
     >>> payload = {"some": "payload", "aud": ["urn:foo", "urn:bar"]}
-    >>> token = jwt.encode(payload, "secret")
-    >>> decoded = jwt.decode(token, "secret", audience="urn:foo", algorithms=["HS256"])
-    >>> decoded = jwt.decode(token, "secret", audience="urn:bar", algorithms=["HS256"])
+    >>> token = jwt.encode(payload, key)
+    >>> decoded = jwt.decode(token, key, audience="urn:foo")
+    >>> decoded = jwt.decode(token, key, audience="urn:bar")
 
 In the special case when the JWT has one audience, the "aud" value MAY be
 a single case-sensitive string containing a StringOrURI value.
@@ -419,8 +451,8 @@ a single case-sensitive string containing a StringOrURI value.
 .. code-block:: pycon
 
     >>> payload = {"some": "payload", "aud": "urn:foo"}
-    >>> token = jwt.encode(payload, "secret")
-    >>> decoded = jwt.decode(token, "secret", audience="urn:foo", algorithms=["HS256"])
+    >>> token = jwt.encode(payload, key)
+    >>> decoded = jwt.decode(token, key, audience="urn:foo")
 
 If multiple audiences are accepted, the ``audience`` parameter for
 ``jwt.decode`` can also be an iterable
@@ -428,12 +460,10 @@ If multiple audiences are accepted, the ``audience`` parameter for
 .. code-block:: pycon
 
     >>> payload = {"some": "payload", "aud": "urn:foo"}
-    >>> token = jwt.encode(payload, "secret")
-    >>> decoded = jwt.decode(
-    ...     token, "secret", audience=["urn:foo", "urn:bar"], algorithms=["HS256"]
-    ... )
+    >>> token = jwt.encode(payload, key)
+    >>> decoded = jwt.decode(token, key, audience=["urn:foo", "urn:bar"])
     >>> try:
-    ...     jwt.decode(token, "secret", audience=["urn:invalid"], algorithms=["HS256"])
+    ...     jwt.decode(token, key, audience=["urn:invalid"])
     ... except jwt.InvalidAudienceError:
     ...     print("invalid audience")
     ...
@@ -455,8 +485,8 @@ Issued At Claim (iat)
 
 .. code-block:: pycon
 
-    >>> token = jwt.encode({"iat": 1371720939}, "secret")
-    >>> token = jwt.encode({"iat": datetime.datetime.now(tz=timezone.utc)}, "secret")
+    >>> token = jwt.encode({"iat": 1371720939}, key)
+    >>> token = jwt.encode({"iat": datetime.datetime.now(tz=timezone.utc)}, key)
 
 Subject Claim (sub)
 ~~~~~~~~~~~~~~~~~~~
@@ -468,8 +498,8 @@ Subject Claim (sub)
 .. code-block:: pycon
 
     >>> payload = {"some": "payload", "sub": "1234567890"}
-    >>> token = jwt.encode(payload, "secret")
-    >>> decoded = jwt.decode(token, "secret", algorithms=["HS256"])
+    >>> token = jwt.encode(payload, key)
+    >>> decoded = jwt.decode(token, key)
     >>> decoded["sub"]
     '1234567890'
 
@@ -494,8 +524,8 @@ JWT ID Claim (jti)
 
     >>> import uuid
     >>> payload = {"some": "payload", "jti": str(uuid.uuid4())}
-    >>> token = jwt.encode(payload, "secret")
-    >>> decoded = jwt.decode(token, "secret", algorithms=["HS256"])
+    >>> token = jwt.encode(payload, key)
+    >>> decoded = jwt.decode(token, key)
     >>> decoded["jti"]  # doctest: +SKIP
     '3fa85f64-5717-4562-b3fc-2c963f66afa6'
 
@@ -533,7 +563,7 @@ By default, short keys produce an ``InsecureKeyLengthWarning``:
 .. code-block:: pycon
 
     >>> import jwt
-    >>> encoded = jwt.encode({"some": "payload"}, "short", algorithm="HS256")
+    >>> encoded = jwt.encode({"some": "payload"}, jwt.Key.from_secret("short"))
 
 To enforce minimum key lengths (raise ``InvalidKeyError`` on short keys),
 pass ``enforce_minimum_key_length=True`` in the options when creating a
@@ -543,7 +573,7 @@ pass ``enforce_minimum_key_length=True`` in the options when creating a
 
     >>> strict_jwt = jwt.PyJWT(options={"enforce_minimum_key_length": True})
     >>> try:
-    ...     strict_jwt.encode({"some": "payload"}, "short", algorithm="HS256")
+    ...     strict_jwt.encode({"some": "payload"}, jwt.Key.from_secret("short"))
     ... except jwt.InvalidKeyError:
     ...     print("key too short")
     ...
@@ -566,13 +596,12 @@ If you wish to require one or more claims to be present in the claimset, you can
 
 .. code-block:: pycon
 
-    >>> token = jwt.encode({"sub": "1234567890", "iat": 1371720939}, "secret")
+    >>> token = jwt.encode({"sub": "1234567890", "iat": 1371720939}, key)
     >>> try:
     ...     jwt.decode(
     ...         token,
-    ...         "secret",
+    ...         key,
     ...         options={"require": ["exp", "iss", "sub"]},
-    ...         algorithms=["HS256"],
     ...     )
     ... except jwt.MissingRequiredClaimError as e:
     ...     print(e)

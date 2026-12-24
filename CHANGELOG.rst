@@ -153,6 +153,11 @@ Changed
   in `#1211 <https://github.com/jpadilla/pyjwt/pull/1211>`__.
 - Add a conformance test suite built from the RFC 7515, RFC 7517, RFC 7520
   and RFC 8037 examples and the Wycheproof JWS and JWK test vectors.
+- Docs: Examples load keys with ``jwt.Key.from_secret()`` or
+  ``jwt.Key.load()``, and leave out ``algorithm`` and ``algorithms`` where
+  the key sets them. ``str`` and ``bytes`` keys still work. The
+  passphrase-protected RSA key example now loads, and the certificate FAQ
+  no longer calls a ``private_key()`` method that certificates don't have.
 
 `v2.15.1 <https://github.com/jpadilla/pyjwt/compare/2.15.0...2.15.1>`__
 -----------------------------------------------------------------------
