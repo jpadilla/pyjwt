@@ -377,7 +377,9 @@ class PyJWS:
         header_data = self._decode_base64url_segment(header_segment, "header")
 
         try:
-            header: dict[str, Any] = json.loads(header_data)
+            header: dict[str, Any] = json.loads(
+                header_data, parse_constant=reject_non_finite_json_constant
+            )
         except (ValueError, RecursionError) as e:
             raise DecodeError(f"Invalid header string: {e}") from e
 
