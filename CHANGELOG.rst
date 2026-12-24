@@ -338,9 +338,6 @@ Added
 - Improve performance of ``is_ssh_key`` + add unit test by @bdraco in `#940 <https://github.com/jpadilla/pyjwt/pull/940>`__
 - Allow ``jwt.decode()`` to accept a PyJWK object by @luhn in `#886 <https://github.com/jpadilla/pyjwt/pull/886>`__
 - Make ``algorithm_name`` attribute available on PyJWK by @luhn in `#886 <https://github.com/jpadilla/pyjwt/pull/886>`__
-- Reject non-finite JSON values (``NaN``, ``Infinity``, and ``-Infinity``)
-  when encoding and decoding JWT payloads and JWS headers, instead of
-  emitting or accepting invalid JSON (`#1275 <https://github.com/jpadilla/pyjwt/issues/1275>`__).
 - Raise ``InvalidKeyError`` on invalid PEM keys to be compatible with cryptography 42.x.x by @CollinEMac in `#952 <https://github.com/jpadilla/pyjwt/pull/952>`__
 - Raise an exception when required cryptography dependency is missing by @tobloef in `<https://github.com/jpadilla/pyjwt/pull/963>`__
 
