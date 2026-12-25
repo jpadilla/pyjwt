@@ -64,7 +64,7 @@ jobs:
       # the guard it reinstalls Python on all 18 matrix jobs for nothing, which
       # costs ~43s per Windows job and ~8s per Ubuntu job.
       - uses: "actions/setup-python@v7"
-        if: "contains(env.USING_COVERAGE, matrix.python-version) && matrix.platform == 'ubuntu-latest'"
+        if: "contains(env.USING_COVERAGE, matrix.python-version) && matrix.platform == 'ubuntu-24.04'"
         with:
           python-version: "3.9"
 
