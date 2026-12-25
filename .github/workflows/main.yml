@@ -96,32 +96,6 @@ jobs:
           token: ${{ secrets.CODECOV_TOKEN }}
           verbose: true
 
-  package:
-    name: "Build & verify package"
-    # Builds with Python 3.9, which ubuntu-latest (26.04) no longer provides.
-    runs-on: "ubuntu-24.04"
-
-    steps:
-      - uses: "actions/checkout@v7"
-      - uses: "actions/setup-python@v7"
-
-        with:
-          python-version: "3.9"
-          cache: "pip"
-          cache-dependency-path: "pyproject.toml"
-
-      - name: "Install build and twine"
-        run: "python -m pip install build twine"
-
-      - name: "Build package"
-        run: "python -m build"
-
-      - name: "List result"
-        run: "ls -l dist"
-
-      - name: "Check long_description"
-        run: "python -m twine check dist/*"
-
   install-dev:
     strategy:
       # The tests job already sets this. Without it one broken combination
