@@ -124,6 +124,10 @@ jobs:
 
   install-dev:
     strategy:
+      # The tests job already sets this. Without it one broken combination
+      # cancels the other five, which hid the Windows and macOS results for
+      # over a month while Python 3.9 was unavailable on ubuntu-latest.
+      fail-fast: false
       matrix:
         os: ["ubuntu-latest", "windows-latest", "macos-latest"]
         python-version: ["3.9", "3.13"]
