@@ -7,6 +7,12 @@ on:
 permissions:
   contents: read
 
+# This workflow only runs on pull_request, and a label change or a new push
+# makes the run already in flight redundant, so always cancel it.
+concurrency:
+  group: "${{ github.workflow }}-${{ github.head_ref || github.ref }}"
+  cancel-in-progress: true
+
 jobs:
   changelog:
     runs-on: ubuntu-latest

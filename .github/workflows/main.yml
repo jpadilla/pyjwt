@@ -11,6 +11,13 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request makes the run already in flight redundant.
+# Cancelling it frees the 20 concurrent job slots it is holding for the
+# run that supersedes it. Pushes to master and tags are never cancelled.
+concurrency:
+  group: "${{ github.workflow }}-${{ github.head_ref || github.ref }}"
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   tests:
     name: "Python ${{ matrix.python-version }} on ${{ matrix.platform }}"
