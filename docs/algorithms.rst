@@ -18,6 +18,29 @@ This library currently supports:
 * PS384 - RSASSA-PSS signature using SHA-384 and MGF1 padding with SHA-384
 * PS512 - RSASSA-PSS signature using SHA-512 and MGF1 padding with SHA-512
 * EdDSA - Both Ed25519 signature using SHA-512 and Ed448 signature using SHA-3 are supported. Ed25519 and Ed448 provide 128-bit and 224-bit security respectively.
+* ML-DSA-44, ML-DSA-65 and ML-DSA-87 (post-quantum signatures, described below)
+
+Post-Quantum Signatures (ML-DSA)
+--------------------------------
+
+``ML-DSA-44``, ``ML-DSA-65`` and ``ML-DSA-87`` are the ML-DSA signature
+algorithms of `FIPS 204 <https://csrc.nist.gov/pubs/fips/204/final>`__, as
+specified for JOSE in :rfc:`9964`. They provide NIST security categories 2, 3
+and 5 respectively. Signatures use pure ML-DSA with an empty context string.
+
+They need ``cryptography>=48`` built against a backend that supports ML-DSA,
+such as OpenSSL 3.5 or later. When the backend
+does not support ML-DSA, these algorithms are not registered, and ML-DSA keys
+in a JWK Set are skipped like other unusable keys. ``jwt.algorithms.has_mldsa``
+reports whether they are available.
+
+In JWK form, ML-DSA keys use the ``AKP`` (Algorithm Key Pair) key type. The
+``alg`` member is required, ``pub`` holds the public key, and ``priv`` holds
+the 32-byte seed. Expanded private keys are not accepted, and a ``priv`` that
+does not match ``pub`` is rejected.
+
+ML-DSA public keys and signatures are much larger than ECDSA or EdDSA ones. An
+ML-DSA-44 signature is 2,420 bytes, so a signed token is over 3 KB.
 
 Minimum Key Length Requirements
 -------------------------------
