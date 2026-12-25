@@ -32,6 +32,14 @@ jobs:
           - "3.15"
           - "pypy3.10"
           - "pypy3.11"
+        exclude:
+          # ubuntu-latest is now Ubuntu 26.04, and actions/python-versions
+          # publishes no CPython 3.9 build for it (22.04 and 24.04 only).
+          - platform: "ubuntu-latest"
+            python-version: "3.9"
+        include:
+          - platform: "ubuntu-24.04"
+            python-version: "3.9"
 
     steps:
       - uses: "actions/checkout@v7"
@@ -63,10 +71,10 @@ jobs:
           python -m pip install coverage[toml]
           python -m coverage combine
           python -m coverage xml
-        if: "contains(env.USING_COVERAGE, matrix.python-version) && matrix.platform == 'ubuntu-latest'"
+        if: "contains(env.USING_COVERAGE, matrix.python-version) && matrix.platform == 'ubuntu-24.04'"
 
       - name: "Upload coverage to Codecov"
-        if: "contains(env.USING_COVERAGE, matrix.python-version) && matrix.platform == 'ubuntu-latest'"
+        if: "contains(env.USING_COVERAGE, matrix.python-version) && matrix.platform == 'ubuntu-24.04'"
         uses: "codecov/codecov-action@v7"
         with:
           fail_ci_if_error: true
@@ -75,7 +83,8 @@ jobs:
 
   package:
     name: "Build & verify package"
-    runs-on: "ubuntu-latest"
+    # Builds with Python 3.9, which ubuntu-latest (26.04) no longer provides.
+    runs-on: "ubuntu-24.04"
 
     steps:
       - uses: "actions/checkout@v7"
@@ -101,6 +110,12 @@ jobs:
       matrix:
         os: ["ubuntu-latest", "windows-latest", "macos-latest"]
         python-version: ["3.9", "3.13"]
+        exclude:
+          - os: "ubuntu-latest"
+            python-version: "3.9"
+        include:
+          - os: "ubuntu-24.04"
+            python-version: "3.9"
 
     name: "Verify dev env (Python ${{ matrix.python-version }}, ${{ matrix.os }})"
     runs-on: "${{ matrix.os }}"
