@@ -17,8 +17,8 @@ Fixed
 
 - Restore ``mypy`` compatibility with ``cryptography`` 51.0.0 and later, which
   added ``MLDSA44Ed25519PublicKey`` to ``SSHPublicKeyTypes`` but not to
-  ``PublicKeyTypes``. Key handling at runtime is unchanged; unsupported SSH
-  key types were and still are rejected with ``InvalidKeyError``
+  ``PublicKeyTypes``. Key handling at runtime is unchanged; an SSH key of an
+  unsupported type was and still is rejected rather than accepted
   (`#1316 <https://github.com/jpadilla/pyjwt/pull/1316>`__).
 
 - Raise ``InvalidKeyError`` instead of ``UnsupportedAlgorithm`` when an EC
