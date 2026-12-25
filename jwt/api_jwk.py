@@ -40,7 +40,9 @@ class PyJWK:
                 # RFC 7517 §4.4: "alg" is a string. An unhashable value such
                 # as a list would otherwise reach the algorithm registry
                 # lookup below as an uncaught TypeError.
-                raise InvalidKeyError(f"alg is not a string: {self._jwk_data}")
+                raise InvalidKeyError(
+                    f"alg is not a string: {type(algorithm).__name__}"
+                )
 
         if not algorithm:
             # Determine alg with kty (and crv).

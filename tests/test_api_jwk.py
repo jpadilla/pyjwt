@@ -219,8 +219,14 @@ class TestPyJWK:
             PyJWK({"kty": "oct", "alg": "none", "k": HMAC_K})
 
     def test_jwk_rejects_non_string_alg(self) -> None:
-        with pytest.raises(InvalidKeyError, match="alg is not a string"):
+        with pytest.raises(InvalidKeyError, match="alg is not a string: list"):
             PyJWK({"kty": "oct", "alg": ["HS256"], "k": HMAC_K})
+
+    def test_jwk_non_string_alg_error_keeps_key_material_out(self) -> None:
+        with pytest.raises(InvalidKeyError) as exc:
+            PyJWK({"kty": "oct", "alg": ["HS256"], "k": HMAC_K})
+
+        assert HMAC_K not in str(exc.value)
 
     @no_crypto_required
     def test_missing_crypto_library_good_error_message(self) -> None:
