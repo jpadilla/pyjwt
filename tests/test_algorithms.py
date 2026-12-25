@@ -1,5 +1,6 @@
 import base64
 import json
+import struct
 from typing import Callable, Union, cast
 
 import pytest
@@ -114,6 +115,24 @@ class TestAlgorithms:
             algo.prepare_key("ssh-ed25519 AAAAgarbage")
 
         assert isinstance(exc_info.value.__cause__, ValueError)
+
+    @crypto_required
+    def test_okp_prepare_key_rejects_unsupported_ssh_key_type(self) -> None:
+        """An SSH key whose type cryptography rejects is still InvalidKeyError.
+
+        cryptography raises UnsupportedAlgorithm here rather than ValueError,
+        so this covers a different handler than the malformed-key cases.
+        """
+
+        key_type = b"ssh-bogus"
+        blob = (
+            struct.pack(">I", len(key_type)) + key_type + struct.pack(">I", 4) + b"xxxx"
+        )
+
+        with pytest.raises(InvalidKeyError) as exc_info:
+            OKPAlgorithm().prepare_key(b"ssh-bogus " + base64.b64encode(blob))
+
+        assert "Unsupported OKP key" in str(exc_info.value)
 
     @crypto_required
     def test_okp_prepare_key_rejects_non_utf8_bytes(self) -> None:
