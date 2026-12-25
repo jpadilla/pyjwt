@@ -43,7 +43,7 @@ class TestAlgorithms:
 
         algo = NoneAlgorithm()
         with pytest.raises(ValueError):
-            algo.check_crypto_key_type("key")  # type: ignore[arg-type,unused-ignore]
+            algo.check_crypto_key_type("key")
 
     def test_none_algorithm_should_throw_exception_if_key_is_not_none(self) -> None:
         algo = NoneAlgorithm()

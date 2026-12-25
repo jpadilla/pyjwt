@@ -33,7 +33,9 @@ def _p192_supported() -> bool:
     from cryptography.hazmat.backends.openssl import backend
     from cryptography.hazmat.primitives.asymmetric.ec import SECP192R1
 
-    return backend.elliptic_curve_supported(SECP192R1())
+    # Without cryptography installed this module is untyped, so the call is
+    # Any and the declared bool return would be a no-any-return error.
+    return bool(backend.elliptic_curve_supported(SECP192R1()))
 
 
 p192_required = pytest.mark.skipif(

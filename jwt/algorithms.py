@@ -106,6 +106,9 @@ try:
             PrivateKeyTypes,
             PublicKeyTypes,
         )
+        from cryptography.hazmat.primitives.serialization.ssh import (
+            SSHPublicKeyTypes,
+        )
 
     has_crypto = True
 except ModuleNotFoundError:
@@ -203,13 +206,15 @@ class Algorithm(ABC):
         else:
             return bytes(hash_alg(bytestr).digest())
 
-    def check_crypto_key_type(self, key: PublicKeyTypes | PrivateKeyTypes) -> None:
+    def check_crypto_key_type(self, key: object) -> None:
         """Check that the key belongs to the right cryptographic family.
 
         Note that this method only works when ``cryptography`` is installed.
 
-        :param key: Potentially a cryptography key
-        :type key: :py:data:`PublicKeyTypes <cryptography.hazmat.primitives.asymmetric.types.PublicKeyTypes>` | :py:data:`PrivateKeyTypes <cryptography.hazmat.primitives.asymmetric.types.PrivateKeyTypes>`
+        :param key: Potentially a cryptography key. Any object is accepted;
+            deciding whether it is a key this algorithm supports is the whole
+            point of this method.
+        :type key: object
         :raises ValueError: if ``cryptography`` is not installed, or this method is called by a non-cryptography algorithm
         :raises InvalidKeyError: if the key doesn't match the expected key classes
         """
@@ -541,7 +546,9 @@ if has_crypto:
 
             try:
                 if key_bytes.startswith(b"ssh-rsa"):
-                    public_key: PublicKeyTypes = load_ssh_public_key(key_bytes)
+                    public_key: PublicKeyTypes | SSHPublicKeyTypes = (
+                        load_ssh_public_key(key_bytes)
+                    )
                     self.check_crypto_key_type(public_key)
                     return cast(RSAPublicKey, public_key)
                 else:
@@ -741,7 +748,9 @@ if has_crypto:
             # the Verifying Key first.
             try:
                 if key_bytes.startswith(b"ecdsa-sha2-"):
-                    public_key: PublicKeyTypes = load_ssh_public_key(key_bytes)
+                    public_key: PublicKeyTypes | SSHPublicKeyTypes = (
+                        load_ssh_public_key(key_bytes)
+                    )
                 else:
                     public_key = load_pem_public_key(key_bytes)
 
@@ -971,7 +980,7 @@ if has_crypto:
             key_str = key.decode("utf-8") if isinstance(key, bytes) else key
             key_bytes = key.encode("utf-8") if isinstance(key, str) else key
 
-            loaded_key: PublicKeyTypes | PrivateKeyTypes
+            loaded_key: PublicKeyTypes | PrivateKeyTypes | SSHPublicKeyTypes
             if "-----BEGIN PUBLIC" in key_str:
                 loaded_key = load_pem_public_key(key_bytes)
             elif "-----BEGIN PRIVATE" in key_str:
