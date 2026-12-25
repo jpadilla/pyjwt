@@ -13,6 +13,13 @@ Fixed
 - Raise ``InvalidKeyError`` instead of ``UnsupportedAlgorithm`` when an EC
   key uses a curve the cryptography backend doesn't support, and skip the
   P-192 tests on such backends (`#1153 <https://github.com/jpadilla/pyjwt/issues/1153>`__).
+- Treat a JWK Set member that cannot be bound to an algorithm as an unusable
+  key rather than letting ``NotImplementedError``, ``TypeError`` or
+  ``KeyError`` escape ``PyJWKSet``. ``PyJWK`` rejects a non-string ``alg``
+  and ``alg: "none"`` with ``InvalidKeyError``, and
+  ``HMACAlgorithm.from_jwk`` raises ``InvalidKeyError`` for an ``oct`` key
+  with no ``k``. A single such member no longer fails an otherwise usable
+  JWK Set.
 
 Changed
 ~~~~~~~
