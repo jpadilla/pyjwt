@@ -4,7 +4,7 @@ from typing import Callable, Union, cast
 
 import pytest
 
-from jwt.algorithms import HMACAlgorithm, NoneAlgorithm, has_crypto
+from jwt.algorithms import Algorithm, HMACAlgorithm, NoneAlgorithm, has_crypto
 from jwt.exceptions import InvalidKeyError
 from jwt.utils import base64url_decode
 
@@ -58,6 +58,69 @@ class TestAlgorithms:
         assert "Ed25519PublicKey" in message
         assert "RSAPublicKey" in message
         assert "generator object" not in message
+
+    @crypto_required
+    @pytest.mark.parametrize(
+        "malformed_key",
+        [
+            "ssh-rsa NOTBASE64!!!",
+            "ssh-ed25519 AAAAgarbage",
+            "ecdsa-sha2-nistp256 AAAAgarbage",
+            "-----BEGIN PUBLIC KEY-----\nnotbase64\n-----END PUBLIC KEY-----\n",
+            "-----BEGIN PRIVATE KEY-----\nnotbase64\n-----END PRIVATE KEY-----\n",
+            "hello world",
+        ],
+    )
+    @pytest.mark.parametrize("algorithm_name", ["EC", "OKP", "RSA"])
+    def test_prepare_key_raises_invalid_key_error_for_malformed_keys(
+        self, algorithm_name: str, malformed_key: str
+    ) -> None:
+        """Every algorithm must reject an unparseable key with InvalidKeyError.
+
+        cryptography's loaders raise bare ValueError, which is not a
+        PyJWTError, so leaking it means ``except jwt.PyJWTError`` around
+        ``jwt.decode`` does not catch a bad key.
+        """
+
+        algo: Algorithm
+        if algorithm_name == "EC":
+            algo = ECAlgorithm(ECAlgorithm.SHA256)
+        elif algorithm_name == "OKP":
+            algo = OKPAlgorithm()
+        else:
+            algo = RSAAlgorithm(RSAAlgorithm.SHA256)
+
+        with pytest.raises(InvalidKeyError):
+            algo.prepare_key(malformed_key)
+
+    @crypto_required
+    @pytest.mark.parametrize("algorithm_name", ["EC", "OKP"])
+    def test_prepare_key_keeps_the_underlying_parse_error(
+        self, algorithm_name: str
+    ) -> None:
+        """EC and OKP chain the cause, so the parse failure stays reachable.
+
+        Most of this module raises ``from None``. These two use ``from e`` on
+        purpose, and that should not be "corrected" back to the local habit.
+        """
+
+        algo: Algorithm = (
+            ECAlgorithm(ECAlgorithm.SHA256)
+            if algorithm_name == "EC"
+            else OKPAlgorithm()
+        )
+
+        with pytest.raises(InvalidKeyError) as exc_info:
+            algo.prepare_key("ssh-ed25519 AAAAgarbage")
+
+        assert isinstance(exc_info.value.__cause__, ValueError)
+
+    @crypto_required
+    def test_okp_prepare_key_rejects_non_utf8_bytes(self) -> None:
+        """Non-UTF-8 bytes are an unparseable key, not a UnicodeDecodeError."""
+
+        with pytest.raises(InvalidKeyError):
+            OKPAlgorithm().prepare_key(b"\xff\xfe\x00bad")
 
     def test_none_algorithm_should_throw_exception_if_key_is_not_none(self) -> None:
         algo = NoneAlgorithm()

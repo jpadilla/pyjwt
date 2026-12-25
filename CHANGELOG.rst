@@ -10,6 +10,15 @@ This project adheres to `Semantic Versioning <https://semver.org/>`__.
 Fixed
 ~~~~~
 
+- Raise ``InvalidKeyError`` instead of leaking ``cryptography``'s bare
+  ``ValueError``, ``UnsupportedAlgorithm`` or ``UnicodeDecodeError`` when an
+  EC or OKP key cannot be parsed, so that catching ``jwt.PyJWTError`` around
+  ``jwt.decode`` handles a malformed key of those types. ``RSAAlgorithm``
+  already did this for unparseable keys, though it can still surface
+  ``UnsupportedAlgorithm`` for an unsupported key type. No key that was
+  rejected before is accepted now, or the reverse; only the exception type
+  changes (`#1317 <https://github.com/jpadilla/pyjwt/pull/1317>`__).
+
 - Name the expected and actual key classes in the ``InvalidKeyError`` raised
   for a key of the wrong cryptographic family. The message previously
   embedded a ``<generator object ...>`` repr instead of the class names
