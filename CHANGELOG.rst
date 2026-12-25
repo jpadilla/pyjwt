@@ -10,6 +10,10 @@ This project adheres to `Semantic Versioning <https://semver.org/>`__.
 Fixed
 ~~~~~
 
+- Validate deserialized keys against the selected algorithm via
+  ``prepare_key`` in ``PyJWK.__init__``, rejecting EC JWKs whose curve does
+  not match ``alg`` (and ``oct`` JWKs containing asymmetric key material)
+  eagerly and allowing ``PyJWKSet`` to skip them as unusable keys.
 - Raise ``InvalidKeyError`` instead of ``UnsupportedAlgorithm`` when an EC
   key uses a curve the cryptography backend doesn't support, and skip the
   P-192 tests on such backends (`#1153 <https://github.com/jpadilla/pyjwt/issues/1153>`__).

@@ -10,6 +10,7 @@ from jwt.exceptions import (
     PyJWKError,
     PyJWKSetError,
 )
+from jwt.utils import base64url_encode
 
 from .utils import crypto_required, key_path, no_crypto_required
 
@@ -211,6 +212,45 @@ class TestPyJWK:
         with pytest.raises(InvalidKeyError):
             PyJWK.from_dict(v)
 
+    @crypto_required
+    @pytest.mark.parametrize(
+        ("key_file", "alg"),
+        [
+            ("jwk_ec_pub_secp256k1.json", "ES256"),
+            ("jwk_ec_key_secp256k1.json", "ES256"),
+            ("jwk_ec_pub_P-384.json", "ES256"),
+            ("jwk_ec_pub_P-256.json", "ES384"),
+            ("jwk_ec_pub_P-256.json", "ES512"),
+            ("jwk_ec_pub_P-256.json", "ES256K"),
+        ],
+    )
+    def test_from_dict_rejects_mismatched_ec_curve_and_alg(
+        self, key_file: str, alg: str
+    ) -> None:
+        with open(key_path(key_file)) as keyfile:
+            key_data = json.loads(keyfile.read())
+
+        with pytest.raises(InvalidKeyError, match="does not match the expected curve"):
+            PyJWK.from_dict(key_data, algorithm=alg)
+
+        key_data_with_alg = {**key_data, "alg": alg}
+        with pytest.raises(InvalidKeyError, match="does not match the expected curve"):
+            PyJWK.from_dict(key_data_with_alg)
+
+    def test_from_dict_rejects_hmac_key_with_asymmetric_pem_material(self) -> None:
+        with open(key_path("testkey_ec.pub"), "rb") as keyfile:
+            pem_bytes = keyfile.read()
+
+        key_data = {
+            "kty": "oct",
+            "alg": "HS256",
+            "k": base64url_encode(pem_bytes).decode("ascii"),
+        }
+        with pytest.raises(
+            InvalidKeyError, match="should not be used as an HMAC secret"
+        ):
+            PyJWK.from_dict(key_data)
+
     @no_crypto_required
     def test_missing_crypto_library_good_error_message(self) -> None:
         with pytest.raises(PyJWKError) as exc:
@@ -384,6 +424,47 @@ class TestPyJWKSet:
         with pytest.raises(PyJWKSetError) as err:
             PyJWKSet(keys=[])
         assert str(err.value) == "The JWK Set did not contain any keys"
+
+    @crypto_required
+    def test_keyset_skips_ec_key_with_mismatched_curve_and_alg(self) -> None:
+        with open(key_path("jwk_ec_pub_secp256k1.json")) as keyfile:
+            mismatched_key = json.loads(keyfile.read())
+        mismatched_key["alg"] = "ES256"
+        mismatched_key["kid"] = "shared-kid"
+
+        with open(key_path("jwk_ec_pub_P-256.json")) as keyfile:
+            valid_key = json.loads(keyfile.read())
+        valid_key["alg"] = "ES256"
+        valid_key["kid"] = "shared-kid"
+
+        keyset = PyJWKSet.from_dict({"keys": [mismatched_key, valid_key]})
+
+        assert len(keyset.keys) == 1
+        assert keyset["shared-kid"].key.curve.name == "secp256r1"
+
+        with pytest.raises(PyJWKSetError):
+            PyJWKSet.from_dict({"keys": [mismatched_key]})
+
+    def test_keyset_skips_hmac_key_with_asymmetric_pem_material(self) -> None:
+        with open(key_path("testkey_ec.pub"), "rb") as keyfile:
+            pem_bytes = keyfile.read()
+        with open(key_path("jwk_hmac.json")) as keyfile:
+            valid_hmac_key = json.loads(keyfile.read())
+
+        bad_hmac_key = {
+            "kty": "oct",
+            "alg": "HS256",
+            "kid": valid_hmac_key["kid"],
+            "k": base64url_encode(pem_bytes).decode("ascii"),
+        }
+
+        keyset = PyJWKSet.from_dict({"keys": [bad_hmac_key, valid_hmac_key]})
+
+        assert len(keyset.keys) == 1
+        assert keyset[valid_hmac_key["kid"]].key != pem_bytes
+
+        with pytest.raises(PyJWKSetError):
+            PyJWKSet.from_dict({"keys": [bad_hmac_key]})
 
     @no_crypto_required
     def test_missing_crypto_library_raises_when_required(self) -> None:

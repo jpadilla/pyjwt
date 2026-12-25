@@ -81,6 +81,7 @@ class PyJWK:
 
         try:
             self.key = self.Algorithm.from_jwk(self._jwk_data)
+            self.key = self.Algorithm.prepare_key(self.key)
         except (TypeError, ValueError) as error:
             raise InvalidKeyError(
                 f"Unable to construct key from JWK: {error}"
