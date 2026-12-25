@@ -93,6 +93,35 @@ class TestAlgorithms:
         with pytest.raises(InvalidKeyError):
             algo.prepare_key(malformed_key)
 
+    @crypto_required
+    @pytest.mark.parametrize("algorithm_name", ["EC", "OKP"])
+    def test_prepare_key_keeps_the_underlying_parse_error(
+        self, algorithm_name: str
+    ) -> None:
+        """EC and OKP chain the cause, so the parse failure stays reachable.
+
+        Most of this module raises ``from None``. These two use ``from e`` on
+        purpose, and that should not be "corrected" back to the local habit.
+        """
+
+        algo: Algorithm = (
+            ECAlgorithm(ECAlgorithm.SHA256)
+            if algorithm_name == "EC"
+            else OKPAlgorithm()
+        )
+
+        with pytest.raises(InvalidKeyError) as exc_info:
+            algo.prepare_key("ssh-ed25519 AAAAgarbage")
+
+        assert isinstance(exc_info.value.__cause__, ValueError)
+
+    @crypto_required
+    def test_okp_prepare_key_rejects_non_utf8_bytes(self) -> None:
+        """Non-UTF-8 bytes are an unparseable key, not a UnicodeDecodeError."""
+
+        with pytest.raises(InvalidKeyError):
+            OKPAlgorithm().prepare_key(b"\xff\xfe\x00bad")
+
     def test_none_algorithm_should_throw_exception_if_key_is_not_none(self) -> None:
         algo = NoneAlgorithm()
 

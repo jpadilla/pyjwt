@@ -981,13 +981,15 @@ if has_crypto:
                 self.check_crypto_key_type(key)
                 return key
 
-            key_str = key.decode("utf-8") if isinstance(key, bytes) else key
-            key_bytes = key.encode("utf-8") if isinstance(key, str) else key
-
             loaded_key: PublicKeyTypes | PrivateKeyTypes | SSHPublicKeyTypes
             # InvalidKeyError is not a ValueError, so the guard below re-raises
             # only cryptography's own parse failures, never our own rejection.
+            # The decode is inside the guard because UnicodeDecodeError is a
+            # ValueError, and non-UTF-8 bytes are just another unparseable key.
             try:
+                key_str = key.decode("utf-8") if isinstance(key, bytes) else key
+                key_bytes = key.encode("utf-8") if isinstance(key, str) else key
+
                 if "-----BEGIN PUBLIC" in key_str:
                     loaded_key = load_pem_public_key(key_bytes)
                 elif "-----BEGIN PRIVATE" in key_str:
