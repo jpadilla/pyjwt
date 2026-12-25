@@ -45,6 +45,20 @@ class TestAlgorithms:
         with pytest.raises(ValueError):
             algo.check_crypto_key_type("key")
 
+    @crypto_required
+    def test_check_crypto_key_type_error_names_the_key_classes(self) -> None:
+        """The rejection message must name the expected and the actual class."""
+
+        algo = OKPAlgorithm()
+
+        with pytest.raises(InvalidKeyError) as exc_info:
+            algo.check_crypto_key_type(load_rsa_pub_key())
+
+        message = str(exc_info.value)
+        assert "Ed25519PublicKey" in message
+        assert "RSAPublicKey" in message
+        assert "generator object" not in message
+
     def test_none_algorithm_should_throw_exception_if_key_is_not_none(self) -> None:
         algo = NoneAlgorithm()
 
