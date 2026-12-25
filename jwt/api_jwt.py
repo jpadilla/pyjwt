@@ -33,10 +33,12 @@ if TYPE_CHECKING or bool(os.getenv("SPHINX_BUILD", "")):
 
     from .algorithms import AllowedPrivateKeys, AllowedPublicKeys
     from .api_jwk import PyJWK
-    from .types import FullOptions, Options, SigOptions
+    from .types import FullOptions, JWKDict, Options, SigOptions
 
     AllowedPrivateKeyTypes: TypeAlias = Union[AllowedPrivateKeys, PyJWK, str, bytes]
-    AllowedPublicKeyTypes: TypeAlias = Union[AllowedPublicKeys, PyJWK, str, bytes]
+    AllowedPublicKeyTypes: TypeAlias = Union[
+        AllowedPublicKeys, PyJWK, JWKDict, str, bytes
+    ]
 
 
 class PyJWT:
@@ -199,7 +201,7 @@ class PyJWT:
         :param jwt: the token to be decoded
         :type jwt: str or bytes
         :param key: the key suitable for the allowed algorithm
-        :type key: str or bytes or PyJWK or :py:class:`jwt.algorithms.AllowedPublicKeys`
+        :type key: str or bytes or PyJWK or dict[str, typing.Any] or :py:class:`jwt.algorithms.AllowedPublicKeys`
 
         :param algorithms: allowed algorithms, e.g. ``["ES256"]``
 
@@ -305,7 +307,7 @@ class PyJWT:
     def decode(
         self,
         jwt: str | bytes,
-        key: AllowedPublicKeys | PyJWK | str | bytes = "",
+        key: AllowedPublicKeyTypes = "",
         algorithms: Sequence[str] | None = None,
         options: Options | None = None,
         # deprecated arg, remove in pyjwt3
@@ -326,7 +328,7 @@ class PyJWT:
         :param jwt: the token to be decoded
         :type jwt: str or bytes
         :param key: the key suitable for the allowed algorithm
-        :type key: str or bytes or PyJWK or :py:class:`jwt.algorithms.AllowedPublicKeys`
+        :type key: str or bytes or PyJWK or dict[str, typing.Any] or :py:class:`jwt.algorithms.AllowedPublicKeys`
 
         :param algorithms: allowed algorithms, e.g. ``["ES256"]``
             If ``key`` is a :class:`PyJWK` object, allowed algorithms will default to the key algorithm.
