@@ -10,6 +10,17 @@ This project adheres to `Semantic Versioning <https://semver.org/>`__.
 Fixed
 ~~~~~
 
+- Name the expected and actual key classes in the ``InvalidKeyError`` raised
+  for a key of the wrong cryptographic family. The message previously
+  embedded a ``<generator object ...>`` repr instead of the class names
+  (`#1316 <https://github.com/jpadilla/pyjwt/pull/1316>`__).
+
+- Restore ``mypy`` compatibility with ``cryptography`` 51.0.0 and later, which
+  added ``MLDSA44Ed25519PublicKey`` to ``SSHPublicKeyTypes`` but not to
+  ``PublicKeyTypes``. Key handling at runtime is unchanged; an SSH key of an
+  unsupported type was and still is rejected rather than accepted
+  (`#1316 <https://github.com/jpadilla/pyjwt/pull/1316>`__).
+
 - Raise ``InvalidKeyError`` instead of ``UnsupportedAlgorithm`` when an EC
   key uses a curve the cryptography backend doesn't support, and skip the
   P-192 tests on such backends (`#1153 <https://github.com/jpadilla/pyjwt/issues/1153>`__).
