@@ -369,7 +369,11 @@ class PyJWS:
         header_data = self._decode_base64url_segment(header_segment, "header")
 
         try:
-            header: dict[str, Any] = json.loads(header_data)
+            # RFC 7515 §5.2 step 4 requires the decoded protected header to be
+            # a UTF-8 encoded JSON object. json.loads() sniffs the encoding of a
+            # bytes argument and would also take UTF-16 or UTF-32, so decode it
+            # explicitly first.
+            header: dict[str, Any] = json.loads(header_data.decode("utf-8"))
         except (ValueError, RecursionError) as e:
             raise DecodeError(f"Invalid header string: {e}") from e
 

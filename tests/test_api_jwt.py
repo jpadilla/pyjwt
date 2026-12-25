@@ -182,6 +182,19 @@ class TestJWT:
 
         assert "Invalid payload string" in str(exc.value)
 
+    def test_decode_rejects_non_utf8_payload(self, jwt: PyJWT) -> None:
+        example_jwt = (
+            # {"hello":"world"} as UTF-16, signed with "secret"
+            "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9"
+            ".__57ACIAaABlAGwAbABvACIAOgAiAHcAbwByAGwAZAAiAH0A"
+            ".MLfY6-RvM902M9vkfQ1VJbQCEXEKqi_FFscdzw-OSps"
+        )
+
+        with pytest.raises(DecodeError) as exc:
+            jwt.decode(example_jwt, "secret", algorithms=["HS256"])
+
+        assert "Invalid payload string" in str(exc.value)
+
     def test_decode_payload_recursion_error_throws_decode_error(self) -> None:
         token = "eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.e30."
 
