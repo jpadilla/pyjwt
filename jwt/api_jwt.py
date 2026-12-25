@@ -78,6 +78,17 @@ class PyJWT:
 
         merged_options = cast("Options", dict(options))
 
+        supported_options = self._get_default_options()
+        unsupported_options = tuple(
+            option for option in merged_options if option not in supported_options
+        )
+        if unsupported_options:
+            warnings.warn(
+                f"Ignoring unsupported options: {unsupported_options}",
+                UserWarning,
+                stacklevel=3,
+            )
+
         # (defensive) set defaults for verify_x to False if verify_signature is False
         if not merged_options.get("verify_signature", True):
             merged_options["verify_exp"] = merged_options.get("verify_exp", False)
