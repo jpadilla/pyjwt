@@ -3,7 +3,7 @@ from decimal import Decimal
 
 import pytest
 
-from jwt.algorithms import NoneAlgorithm, has_crypto
+from jwt.algorithms import HMACAlgorithm, NoneAlgorithm, has_crypto
 from jwt.api_jwk import PyJWK
 from jwt.api_jws import PyJWS
 from jwt.exceptions import (
@@ -424,6 +424,86 @@ class TestJWS:
             InvalidAlgorithmError, match="does not match the key's algorithm"
         ):
             jws.decode(example_jws, jwk, algorithms=["HS256", "HS512"])
+
+    def test_decodes_with_jwk_rejects_disallowed_instance_algorithm(
+        self, payload: bytes
+    ) -> None:
+        jwk = PyJWK(
+            {
+                "kty": "oct",
+                "alg": "HS256",
+                "k": "c2VjcmV0",  # "secret"
+            }
+        )
+        token = PyJWS().encode(payload, jwk)
+        restricted_jws = PyJWS(algorithms=["HS512"])
+
+        with pytest.raises(InvalidAlgorithmError, match="Algorithm not supported"):
+            restricted_jws.decode(token, jwk)
+
+        with pytest.raises(InvalidAlgorithmError, match="Algorithm not supported"):
+            restricted_jws.decode(token, jwk, algorithms=["HS256"])
+
+    def test_decodes_with_jwk_rejects_unregistered_algorithm(
+        self, jws: PyJWS, payload: bytes
+    ) -> None:
+        jwk = PyJWK(
+            {
+                "kty": "oct",
+                "alg": "HS256",
+                "k": "c2VjcmV0",  # "secret"
+            }
+        )
+        token = jws.encode(payload, jwk)
+        jws.unregister_algorithm("HS256")
+
+        with pytest.raises(InvalidAlgorithmError, match="Algorithm not supported"):
+            jws.decode(token, jwk)
+
+        with pytest.raises(InvalidAlgorithmError, match="Algorithm not supported"):
+            jws.decode(token, jwk, algorithms=["HS256"])
+
+    def test_decodes_with_jwk_uses_registered_algorithm(
+        self, jws: PyJWS, payload: bytes
+    ) -> None:
+        class TrackingHMACAlgorithm(HMACAlgorithm):
+            def __init__(self) -> None:
+                super().__init__(HMACAlgorithm.SHA256)
+                self.verify_called = False
+
+            def verify(self, msg: bytes, key: bytes, sig: bytes) -> bool:
+                self.verify_called = True
+                return super().verify(msg, key, sig)
+
+        jwk = PyJWK(
+            {
+                "kty": "oct",
+                "alg": "HS256",
+                "k": "c2VjcmV0",  # "secret"
+            }
+        )
+        token = jws.encode(payload, jwk)
+        tracking_alg = TrackingHMACAlgorithm()
+        jws.unregister_algorithm("HS256")
+        jws.register_algorithm("HS256", tracking_alg)
+
+        assert jws.decode(token, jwk) == payload
+        assert tracking_alg.verify_called is True
+
+    @crypto_required
+    def test_decodes_with_rsa_jwk_rejects_disallowed_instance_algorithm(
+        self, payload: bytes
+    ) -> None:
+        with open(key_path("jwk_rsa_key.json")) as rsa_priv_jwk_file:
+            priv_jwk = PyJWK.from_json(rsa_priv_jwk_file.read(), algorithm="RS256")
+        with open(key_path("jwk_rsa_pub.json")) as rsa_pub_jwk_file:
+            pub_jwk = PyJWK.from_json(rsa_pub_jwk_file.read(), algorithm="RS256")
+
+        token = PyJWS().encode(payload, priv_jwk)
+        restricted_jws = PyJWS(algorithms=["ES256"])
+
+        with pytest.raises(InvalidAlgorithmError, match="Algorithm not supported"):
+            restricted_jws.decode(token, pub_jwk)
 
     # 'Control' Elliptic Curve jws created by another library.
     # Used to test for regressions that could affect both
