@@ -13,6 +13,11 @@ Fixed
 - Raise ``InvalidKeyError`` instead of ``UnsupportedAlgorithm`` when an EC
   key uses a curve the cryptography backend doesn't support, and skip the
   P-192 tests on such backends (`#1153 <https://github.com/jpadilla/pyjwt/issues/1153>`__).
+- Raise ``InvalidKeyError`` instead of leaking ``ValueError``,
+  ``binascii.Error`` or ``TypeError`` from ``from_jwk()`` on
+  ``HMACAlgorithm``, ``RSAAlgorithm``, ``ECAlgorithm`` and ``OKPAlgorithm``
+  when a key member is not valid Base64URL, is not a string, or does not
+  describe a valid key. ``PyJWK`` already reported these as ``InvalidKeyError`` (`#1280 <https://github.com/jpadilla/pyjwt/pull/1280>`__).
 
 Changed
 ~~~~~~~

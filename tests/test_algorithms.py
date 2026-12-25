@@ -330,6 +330,64 @@ class TestAlgorithms:
 
     @crypto_required
     @pytest.mark.parametrize(
+        ("algo_name", "jwk"),
+        [
+            pytest.param("HMACAlgorithm", {"kty": "oct", "k": "A"}, id="oct-bad-b64"),
+            pytest.param("HMACAlgorithm", {"kty": "oct", "k": 1}, id="oct-k-int"),
+            pytest.param(
+                "RSAAlgorithm", {"kty": "RSA", "n": "A", "e": "AQAB"}, id="rsa-bad-b64"
+            ),
+            pytest.param(
+                "RSAAlgorithm", {"kty": "RSA", "n": "AQ", "e": "AQAB"}, id="rsa-bad-n"
+            ),
+            pytest.param(
+                "RSAAlgorithm", {"kty": "RSA", "n": 1, "e": "AQAB"}, id="rsa-n-int"
+            ),
+            pytest.param(
+                "RSAAlgorithm",
+                {"kty": "RSA", "n": "AQAB", "e": "AQAB", "d": "A"},
+                id="rsa-private-bad-b64",
+            ),
+            pytest.param(
+                "ECAlgorithm",
+                {"kty": "EC", "crv": "P-256", "x": "A", "y": "A"},
+                id="ec-bad-b64",
+            ),
+            pytest.param(
+                "ECAlgorithm",
+                {"kty": "EC", "crv": "P-256", "x": "A" * 43, "y": "A" * 43},
+                id="ec-point-not-on-curve",
+            ),
+            pytest.param(
+                "ECAlgorithm",
+                {"kty": "EC", "crv": "P-256", "x": 1, "y": 1},
+                id="ec-x-int",
+            ),
+            pytest.param(
+                "ECAlgorithm",
+                {"kty": "EC", "crv": "P-256", "x": "A" * 43, "y": "A" * 43, "d": "A"},
+                id="ec-private-bad-b64",
+            ),
+            pytest.param(
+                "OKPAlgorithm",
+                {"kty": "OKP", "crv": "Ed25519", "x": "A"},
+                id="okp-bad-b64",
+            ),
+            pytest.param(
+                "OKPAlgorithm", {"kty": "OKP", "crv": "Ed25519", "x": 1}, id="okp-x-int"
+            ),
+        ],
+    )
+    def test_from_jwk_invalid_member_raises_invalid_key_error(
+        self, algo_name: str, jwk: dict[str, object]
+    ) -> None:
+        algo = globals()[algo_name]
+
+        with pytest.raises(InvalidKeyError, match="Unable to construct key from JWK"):
+            algo.from_jwk(jwk)
+
+    @crypto_required
+    @pytest.mark.parametrize(
         "key_format_name",
         ("SubjectPublicKeyInfo", "PKCS1"),
     )
