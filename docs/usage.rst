@@ -333,6 +333,41 @@ If multiple audiences are accepted, the ``audience`` parameter for
     ...
     invalid audience
 
+By default, the "aud" claim may also list audiences that are not in
+``audience``. OpenID Connect requires a client to reject an ID Token that
+lists `audiences it does not trust
+<https://openid.net/specs/openid-connect-core-1_0.html#IDTokenValidation>`_.
+To enforce this, pass the other audiences you trust in the
+``extra_allowed_audiences`` option. A token that lists any audience outside
+``audience`` and ``extra_allowed_audiences`` is then rejected. An empty list
+allows no other audiences.
+
+.. code-block:: pycon
+
+    >>> payload = {"some": "payload", "aud": ["urn:client", "urn:trusted"]}
+    >>> token = jwt.encode(payload, "secret")
+    >>> decoded = jwt.decode(
+    ...     token,
+    ...     "secret",
+    ...     audience="urn:client",
+    ...     options={"extra_allowed_audiences": ["urn:trusted"]},
+    ...     algorithms=["HS256"],
+    ... )
+    >>> payload = {"some": "payload", "aud": ["urn:client", "urn:untrusted"]}
+    >>> token = jwt.encode(payload, "secret")
+    >>> try:
+    ...     jwt.decode(
+    ...         token,
+    ...         "secret",
+    ...         audience="urn:client",
+    ...         options={"extra_allowed_audiences": ["urn:trusted"]},
+    ...         algorithms=["HS256"],
+    ...     )
+    ... except jwt.InvalidAudienceError:
+    ...     print("invalid audience")
+    ...
+    invalid audience
+
 The interpretation of audience values is generally application specific.
 Use of this claim is OPTIONAL.
 

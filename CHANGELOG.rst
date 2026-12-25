@@ -7,6 +7,14 @@ This project adheres to `Semantic Versioning <https://semver.org/>`__.
 `Unreleased <https://github.com/jpadilla/pyjwt/compare/2.15.1...HEAD>`__
 -------------------------------------------------------------------------
 
+Added
+~~~~~
+
+- Add the ``extra_allowed_audiences`` option to ``jwt.decode``. When set, a
+  token whose ``aud`` claim lists an audience outside ``audience`` and the
+  given trusted audiences is rejected, as OpenID Connect requires for ID
+  Tokens (`#1187 <https://github.com/jpadilla/pyjwt/issues/1187>`__).
+
 Fixed
 ~~~~~
 

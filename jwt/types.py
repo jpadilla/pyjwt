@@ -1,4 +1,4 @@
-from typing import Any, Callable, TypedDict
+from typing import Any, Callable, Optional, TypedDict
 
 JWKDict = dict[str, Any]
 
@@ -35,6 +35,8 @@ class Options(TypedDict, total=False):
           **Only verifies that the claims exists**. Does not verify that the claims are valid."""
     strict_aud: bool
     """Default: ``False``. (requires ``verify_aud=True``) Check that the ``aud`` claim is a single value (not a list), and matches ``audience`` exactly."""
+    extra_allowed_audiences: Optional[list[str]]
+    """Default: ``None``. (requires ``verify_aud=True``) Audiences that the ``aud`` claim may list besides those in ``audience``. When set, a token whose ``aud`` claim contains any other value is rejected, as OpenID Connect requires for ID Tokens. Use ``[]`` to allow no other audiences."""
     verify_aud: bool
     """Default: ``verify_signature``. Check that ``aud`` (audience) claim matches ``audience``."""
     verify_exp: bool
@@ -59,6 +61,7 @@ class FullOptions(TypedDict):
     verify_signature: bool
     require: list[str]
     strict_aud: bool
+    extra_allowed_audiences: Optional[list[str]]
     verify_aud: bool
     verify_exp: bool
     verify_iat: bool
