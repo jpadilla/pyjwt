@@ -267,6 +267,9 @@ class PyJWKClient:
         from the endpoint and the lookup is retried once when the refresh
         cooldown permits it.
 
+        A key in the cached JWK Set is returned without waiting for a
+        refresh that another thread is running.
+
         :param kid: The key ID to look up.
         :type kid: str
         :returns: The matching signing key.
@@ -274,7 +277,15 @@ class PyJWKClient:
         :raises PyJWKClientError: If no matching key is found after
             refreshing.
         """
+        # A refresh holds the lock until the endpoint answers or the request
+        # times out. Don't make lookups of cached keys wait for it.
+        if self.jwk_set_cache is not None and self.jwk_set_cache.get() is not None:
+            signing_key = self.match_kid(self.get_signing_keys(), kid)
+            if signing_key:
+                return signing_key
+
         with self._client_lock:
+            # Look again, another thread may have refreshed the set.
             signing_keys = self.get_signing_keys()
             signing_key = self.match_kid(signing_keys, kid)
 
