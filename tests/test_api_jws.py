@@ -9,7 +9,7 @@ from unittest import mock
 
 import pytest
 
-from jwt import api_jws
+from jwt import Key, api_jws
 from jwt.algorithms import HMACAlgorithm, NoneAlgorithm, has_crypto
 from jwt.api_jwk import PyJWK
 from jwt.api_jws import PyJWS
@@ -46,6 +46,24 @@ try:
     )
 except ModuleNotFoundError:
     pass
+
+
+HS256_SECRET = Key.from_secret("secret", "HS256")
+
+
+def load_key(filename: str, algorithm: str) -> Key:
+    with open(key_path(filename)) as keyfile:
+        return Key.load(keyfile.read(), algorithm)
+
+
+def raw_key_warning() -> Any:
+    """Expect the deprecation warning for a key that is not a Key or PyJWK."""
+    return pytest.warns(RemovedInPyjwt3Warning, match="not a jwt.Key or PyJWK")
+
+
+def str_algorithms_warning() -> Any:
+    """Expect the deprecation warning for algorithms given as a str."""
+    return pytest.warns(RemovedInPyjwt3Warning, match="not a str")
 
 
 @pytest.fixture
@@ -103,9 +121,9 @@ class TestJWS:
         assert not jws.options["verify_signature"]
 
     def test_non_object_options_dont_persist(self, jws: PyJWS, payload: bytes) -> None:
-        token = jws.encode(payload, "secret")
+        token = jws.encode(payload, HS256_SECRET)
 
-        jws.decode(token, "secret", options={"verify_signature": False})
+        jws.decode(token, HS256_SECRET, options={"verify_signature": False})
 
         assert jws.options["verify_signature"]
 
@@ -114,7 +132,7 @@ class TestJWS:
         pytest.raises((TypeError, ValueError), PyJWS, options=("something"))
 
     def test_encode_decode(self, jws: PyJWS, payload: bytes) -> None:
-        secret = "secret"
+        secret = HS256_SECRET
         jws_message = jws.encode(payload, secret, algorithm="HS256")
         decoded_payload = jws.decode(jws_message, secret, algorithms=["HS256"])
 
@@ -123,7 +141,7 @@ class TestJWS:
     def test_decode_fails_when_alg_is_not_on_method_algorithms_param(
         self, jws: PyJWS, payload: bytes
     ) -> None:
-        secret = "secret"
+        secret = HS256_SECRET
         jws_token = jws.encode(payload, secret, algorithm="HS256")
         jws.decode(jws_token, secret, algorithms=["HS256"])
 
@@ -131,7 +149,7 @@ class TestJWS:
             jws.decode(jws_token, secret, algorithms=["HS384"])
 
     def test_decode_works_with_unicode_token(self, jws: PyJWS) -> None:
-        secret = "secret"
+        secret = HS256_SECRET
         unicode_jws = (
             "eyJhbGciOiAiSFMyNTYiLCAidHlwIjogIkpXVCJ9"
             ".eyJoZWxsbyI6ICJ3b3JsZCJ9"
@@ -141,7 +159,7 @@ class TestJWS:
         jws.decode(unicode_jws, secret, algorithms=["HS256"])
 
     def test_decode_missing_segments_throws_exception(self, jws: PyJWS) -> None:
-        secret = "secret"
+        secret = HS256_SECRET
         example_jws = "eyJhbGciOiAiSFMyNTYiLCAidHlwIjogIkpXVCJ9.eyJoZWxsbyI6ICJ3b3JsZCJ9"  # Missing segment
 
         with pytest.raises(DecodeError) as context:
@@ -152,7 +170,7 @@ class TestJWS:
 
     def test_decode_invalid_token_type_is_none(self, jws: PyJWS) -> None:
         example_jws = None
-        example_secret = "secret"
+        example_secret = HS256_SECRET
 
         with pytest.raises(DecodeError) as context:
             jws.decode(
@@ -166,7 +184,7 @@ class TestJWS:
 
     def test_decode_invalid_token_type_is_int(self, jws: PyJWS) -> None:
         example_jws = 123
-        example_secret = "secret"
+        example_secret = HS256_SECRET
 
         with pytest.raises(DecodeError) as context:
             jws.decode(
@@ -179,7 +197,7 @@ class TestJWS:
         assert "Invalid token type" in str(exception)
 
     def test_decode_with_non_mapping_header_throws_exception(self, jws: PyJWS) -> None:
-        secret = "secret"
+        secret = HS256_SECRET
         example_jws = (
             "MQ"  # == 1
             ".eyJoZWxsbyI6ICJ3b3JsZCJ9"
@@ -193,8 +211,9 @@ class TestJWS:
         assert str(exception) == "Invalid header string: must be a json object"
 
     def test_encode_default_algorithm(self, jws: PyJWS, payload: bytes) -> None:
-        msg = jws.encode(payload, "secret")
-        decoded = jws.decode_complete(msg, "secret", algorithms=["HS256"])
+        key = HS256_SECRET
+        msg = jws.encode(payload, key)
+        decoded = jws.decode_complete(msg, key, algorithms=["HS256"])
         assert decoded == {
             "header": {"alg": "HS256", "typ": "JWT"},
             "payload": payload,
@@ -207,9 +226,9 @@ class TestJWS:
     def test_encode_algorithm_param_should_be_case_sensitive(
         self, jws: PyJWS, payload: bytes
     ) -> None:
-        jws.encode(payload, "secret", algorithm="HS256")
+        jws.encode(payload, HS256_SECRET, algorithm="HS256")
 
-        with pytest.raises(NotImplementedError) as context:
+        with pytest.raises(NotImplementedError) as context, raw_key_warning():
             jws.encode(payload, "none", algorithm="hs256")
 
         exception = context.value
@@ -237,8 +256,10 @@ class TestJWS:
         assert isinstance(priv_key, EllipticCurvePrivateKey)
         assert isinstance(pub_key, EllipticCurvePublicKey)
 
-        msg = jws.encode(payload, priv_key, headers={"alg": "ES256"})
-        assert b"hello world" == jws.decode(msg, pub_key, algorithms=["ES256"])
+        msg = jws.encode(payload, Key.load(priv_key, "ES256"), headers={"alg": "ES256"})
+        assert b"hello world" == jws.decode(
+            msg, Key.load(pub_key, "ES256"), algorithms=["ES256"]
+        )
 
     @crypto_required
     def test_encode_with_alg_hs256_and_headers_alg_es256(
@@ -252,8 +273,15 @@ class TestJWS:
         assert isinstance(priv_key, EllipticCurvePrivateKey)
         assert isinstance(pub_key, EllipticCurvePublicKey)
 
-        msg = jws.encode(payload, priv_key, algorithm="HS256", headers={"alg": "ES256"})
-        assert b"hello world" == jws.decode(msg, pub_key, algorithms=["ES256"])
+        msg = jws.encode(
+            payload,
+            Key.load(priv_key, "ES256"),
+            algorithm="HS256",
+            headers={"alg": "ES256"},
+        )
+        assert b"hello world" == jws.decode(
+            msg, Key.load(pub_key, "ES256"), algorithms=["ES256"]
+        )
 
     def test_encode_with_jwk(self, jws: PyJWS, payload: bytes) -> None:
         jwk = PyJWK(
@@ -302,15 +330,15 @@ class TestJWS:
             ".5R_FEPE7SW2dT9GgIxPgZATjFGXfUDOSwo7TtO_Kd_g"
         )
 
-        with pytest.raises(InvalidAlgorithmError) as context:
+        with pytest.raises(InvalidAlgorithmError) as context, raw_key_warning():
             jws.decode(example_jws, "secret", algorithms=["hs256"])
 
         exception = context.value
         assert str(exception) == "Algorithm not supported"
 
     def test_bad_secret(self, jws: PyJWS, payload: bytes) -> None:
-        right_secret = "foo"
-        bad_secret = "bar"
+        right_secret = Key.from_secret("foo", "HS256")
+        bad_secret = Key.from_secret("bar", "HS256")
         jws_message = jws.encode(payload, right_secret)
 
         with pytest.raises(DecodeError) as excinfo:
@@ -323,7 +351,7 @@ class TestJWS:
         assert "Signature verification failed" == str(excinfo.value)
 
     def test_decodes_valid_jws(self, jws: PyJWS, payload: bytes) -> None:
-        example_secret = "secret"
+        example_secret = HS256_SECRET
         example_jws = (
             b"eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9."
             b"aGVsbG8gd29ybGQ."
@@ -335,7 +363,7 @@ class TestJWS:
         assert decoded_payload == payload
 
     def test_decodes_complete_valid_jws(self, jws: PyJWS, payload: bytes) -> None:
-        example_secret = "secret"
+        example_secret = HS256_SECRET
         example_jws = (
             b"eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9."
             b"aGVsbG8gd29ybGQ."
@@ -444,8 +472,7 @@ class TestJWS:
     @crypto_required
     def test_decodes_valid_es384_jws(self, jws: PyJWS) -> None:
         example_payload = {"hello": "world"}
-        with open(key_path("testkey_ec.pub")) as fp:
-            example_pubkey = fp.read()
+        example_pubkey = load_key("testkey_ec.pub", "ES256")
         example_jws = (
             b"eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCJ9."
             b"eyJoZWxsbyI6IndvcmxkIn0.TORyNQab_MoXM7DvNKaTwbrJr4UY"
@@ -463,8 +490,7 @@ class TestJWS:
     @crypto_required
     def test_decodes_valid_rs384_jws(self, jws: PyJWS) -> None:
         example_payload = {"hello": "world"}
-        with open(key_path("testkey_rsa.pub")) as fp:
-            example_pubkey = fp.read()
+        example_pubkey = load_key("testkey_rsa.pub", "RS384")
         example_jws = (
             b"eyJhbGciOiJSUzM4NCIsInR5cCI6IkpXVCJ9"
             b".eyJoZWxsbyI6IndvcmxkIn0"
@@ -483,7 +509,7 @@ class TestJWS:
         assert json_payload == example_payload
 
     def test_load_verify_valid_jws(self, jws: PyJWS, payload: bytes) -> None:
-        example_secret = "secret"
+        example_secret = HS256_SECRET
         example_jws = (
             b"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9."
             b"aGVsbG8gd29ybGQ."
@@ -496,7 +522,7 @@ class TestJWS:
         assert decoded_payload == payload
 
     def test_allow_skip_verification(self, jws: PyJWS, payload: bytes) -> None:
-        right_secret = "foo"
+        right_secret = Key.from_secret("foo", "HS256")
         jws_message = jws.encode(payload, right_secret)
         decoded_payload = jws.decode(jws_message, options={"verify_signature": False})
 
@@ -510,7 +536,7 @@ class TestJWS:
             b"SIr03zM64awWRdPrAM_61QWsZchAtgDV3pphfHPPWkI"
         )
 
-        with pytest.raises(DecodeError) as exc:
+        with pytest.raises(DecodeError) as exc, raw_key_warning():
             jws.decode(example_jws, key=example_secret)
 
         assert (
@@ -526,14 +552,15 @@ class TestJWS:
             b"SIr03zM64awWRdPrAM_61QWsZchAtgDV3pphfHPPWkI"
         )
 
-        jws.decode(
-            example_jws,
-            key=example_secret,
-            options={"verify_signature": False},
-        )
+        with raw_key_warning():
+            jws.decode(
+                example_jws,
+                key=example_secret,
+                options={"verify_signature": False},
+            )
 
     def test_load_no_verification(self, jws: PyJWS, payload: bytes) -> None:
-        right_secret = "foo"
+        right_secret = Key.from_secret("foo", "HS256")
         jws_message = jws.encode(payload, right_secret)
 
         decoded_payload = jws.decode(
@@ -548,14 +575,14 @@ class TestJWS:
         assert decoded_payload == payload
 
     def test_no_secret(self, jws: PyJWS, payload: bytes) -> None:
-        right_secret = "foo"
+        right_secret = Key.from_secret("foo", "HS256")
         jws_message = jws.encode(payload, right_secret)
 
         with pytest.raises(InvalidKeyError, match="must not be empty"):
             jws.decode(jws_message, algorithms=["HS256"])
 
     def test_verify_signature_with_no_secret(self, jws: PyJWS, payload: bytes) -> None:
-        right_secret = "foo"
+        right_secret = Key.from_secret("foo", "HS256")
         jws_message = jws.encode(payload, right_secret)
 
         with pytest.raises(InvalidKeyError, match="must not be empty"):
@@ -567,40 +594,46 @@ class TestJWS:
         example_jws = b"e30.eyJhIjo1fQ.KEh186CjVw_Q8FadjJcaVnE7hO5Z9nHBbU8TgbhHcBY"
 
         with pytest.raises(InvalidAlgorithmError):
-            jws.decode(example_jws, "secret", algorithms=["HS256"])
+            jws.decode(example_jws, HS256_SECRET, algorithms=["HS256"])
 
     def test_invalid_crypto_alg(self, jws: PyJWS, payload: bytes) -> None:
-        with pytest.raises(NotImplementedError):
+        with pytest.raises(NotImplementedError), raw_key_warning():
             jws.encode(payload, "secret", algorithm="HS1024")
 
     @no_crypto_required
     def test_missing_crypto_library_better_error_messages(
         self, jws: PyJWS, payload: bytes
     ) -> None:
-        with pytest.raises(NotImplementedError) as excinfo:
+        with pytest.raises(NotImplementedError) as excinfo, raw_key_warning():
             jws.encode(payload, "secret", algorithm="RS256")
             assert "cryptography" in str(excinfo.value)
 
     def test_unicode_secret(self, jws: PyJWS, payload: bytes) -> None:
         secret = "\xc2"
-        jws_message = jws.encode(payload, secret)
-        decoded_payload = jws.decode(jws_message, secret, algorithms=["HS256"])
+        with raw_key_warning():
+            jws_message = jws.encode(payload, secret)
+        with raw_key_warning():
+            decoded_payload = jws.decode(jws_message, secret, algorithms=["HS256"])
 
         assert decoded_payload == payload
 
     def test_nonascii_secret(self, jws: PyJWS, payload: bytes) -> None:
         secret = "\xc2"  # char value that ascii codec cannot decode
-        jws_message = jws.encode(payload, secret)
+        with raw_key_warning():
+            jws_message = jws.encode(payload, secret)
 
-        decoded_payload = jws.decode(jws_message, secret, algorithms=["HS256"])
+        with raw_key_warning():
+            decoded_payload = jws.decode(jws_message, secret, algorithms=["HS256"])
 
         assert decoded_payload == payload
 
     def test_bytes_secret(self, jws: PyJWS, payload: bytes) -> None:
         secret = b"\xc2"  # char value that ascii codec cannot decode
-        jws_message = jws.encode(payload, secret)
+        with raw_key_warning():
+            jws_message = jws.encode(payload, secret)
 
-        decoded_payload = jws.decode(jws_message, secret, algorithms=["HS256"])
+        with raw_key_warning():
+            decoded_payload = jws.decode(jws_message, secret, algorithms=["HS256"])
 
         assert decoded_payload == payload
 
@@ -610,7 +643,7 @@ class TestJWS:
     ) -> None:
         jws_message = jws.encode(
             payload,
-            key="\xc2",
+            key=Key.from_secret("\xc2", "HS256"),
             headers={"b": "1", "a": "2"},
             sort_headers=sort_headers,
         )
@@ -623,7 +656,7 @@ class TestJWS:
             ".eyJoZWxsbyI6ICJ3b3JsZCJ9"
             ".tvagLDLoaiJKxOKqpBXSEGy7SYSifZhjntgm9ctpyj8"
         )
-        example_secret = "secret"
+        example_secret = HS256_SECRET
 
         with pytest.raises(DecodeError) as exc:
             jws.decode(example_jws, example_secret, algorithms=["HS256"])
@@ -636,7 +669,7 @@ class TestJWS:
             ".eyJoZWxsbyI6ICJ3b3JsZCJ9"
             ".tvagLDLoaiJKxOKqpBXSEGy7SYSifZhjntgm9ctpyj8"
         )
-        example_secret = "secret"
+        example_secret = HS256_SECRET
 
         with pytest.raises(DecodeError) as exc:
             jws.decode(example_jws, example_secret, algorithms=["HS256"])
@@ -654,7 +687,7 @@ class TestJWS:
         )
 
         with pytest.raises(DecodeError, match="Invalid header"):
-            jws.decode(example_jws, "secret", algorithms=["HS256"])
+            jws.decode(example_jws, HS256_SECRET, algorithms=["HS256"])
 
     def test_decode_invalid_payload_padding(self, jws: PyJWS) -> None:
         example_jws = (
@@ -662,7 +695,7 @@ class TestJWS:
             ".aeyJoZWxsbyI6ICJ3b3JsZCJ9"
             ".tvagLDLoaiJKxOKqpBXSEGy7SYSifZhjntgm9ctpyj8"
         )
-        example_secret = "secret"
+        example_secret = HS256_SECRET
 
         with pytest.raises(DecodeError) as exc:
             jws.decode(example_jws, example_secret, algorithms=["HS256"])
@@ -675,7 +708,7 @@ class TestJWS:
             ".eyJoZWxsbyI6ICJ3b3JsZCJ9"
             ".aatvagLDLoaiJKxOKqpBXSEGy7SYSifZhjntgm9ctpyj8"
         )
-        example_secret = "secret"
+        example_secret = HS256_SECRET
 
         with pytest.raises(DecodeError) as exc:
             jws.decode(example_jws, example_secret, algorithms=["HS256"])
@@ -685,7 +718,7 @@ class TestJWS:
     def test_decode_rejects_non_canonical_crypto_segment(
         self, jws: PyJWS, payload: bytes
     ) -> None:
-        secret = "a" * 32
+        secret = Key.from_secret("a" * 32, "HS256")
         token = jws.encode(payload, secret, algorithm="HS256")
         header, encoded_payload, signature = token.split(".")
         mutated_token = ".".join((header, encoded_payload, f"{signature}!!!!"))
@@ -696,7 +729,7 @@ class TestJWS:
     def test_decode_accepts_padded_crypto_segment(
         self, jws: PyJWS, payload: bytes
     ) -> None:
-        secret = "a" * 32
+        secret = Key.from_secret("a" * 32, "HS256")
         token = jws.encode(payload, secret, algorithm="HS256")
         header, encoded_payload, signature = token.split(".")
         pad = "=" * ((4 - len(signature) % 4) % 4)
@@ -710,7 +743,7 @@ class TestJWS:
     def test_decode_rejects_embedded_padding_in_crypto_segment(
         self, jws: PyJWS, payload: bytes
     ) -> None:
-        secret = "a" * 32
+        secret = Key.from_secret("a" * 32, "HS256")
         token = jws.encode(payload, secret, algorithm="HS256")
         header, encoded_payload, signature = token.split(".")
         mutated_token = ".".join(
@@ -768,7 +801,7 @@ class TestJWS:
     ) -> None:
         jws_message = jws.encode(
             payload,
-            key="secret",
+            key=HS256_SECRET,
             algorithm="HS256",
             headers={"kid": "toomanysecrets"},
         )
@@ -811,23 +844,25 @@ class TestJWS:
 
         assert isinstance(priv_rsakey, RSAPrivateKey)
 
-        jws_message = jws.encode(payload, priv_rsakey, algorithm=algo)
+        jws_message = jws.encode(payload, Key.load(priv_rsakey, algo), algorithm=algo)
 
         with open(key_path("testkey_rsa.pub"), "rb") as rsa_pub_file:
             pub_rsakey = load_ssh_public_key(rsa_pub_file.read())
 
         assert isinstance(pub_rsakey, RSAPublicKey)
 
-        jws.decode(jws_message, pub_rsakey, algorithms=[algo])
+        jws.decode(jws_message, Key.load(pub_rsakey, algo), algorithms=[algo])
 
         # string-formatted key
         with open(key_path("testkey_rsa.priv")) as rsa_priv_file:
             priv_rsakey_str = rsa_priv_file.read()
-            jws_message = jws.encode(payload, priv_rsakey_str, algorithm=algo)
+            jws_message = jws.encode(
+                payload, Key.load(priv_rsakey_str, algo), algorithm=algo
+            )
 
         with open(key_path("testkey_rsa.pub")) as rsa_pub_file:
             pub_rsakey_str = rsa_pub_file.read()
-            jws.decode(jws_message, pub_rsakey_str, algorithms=[algo])
+            jws.decode(jws_message, Key.load(pub_rsakey_str, algo), algorithms=[algo])
 
     def test_rsa_related_algorithms(self, jws: PyJWS) -> None:
         jws = PyJWS()
@@ -875,14 +910,14 @@ class TestJWS:
 
         assert isinstance(priv_eckey, EllipticCurvePrivateKey)
 
-        jws_message = jws.encode(payload, priv_eckey, algorithm=algo)
+        jws_message = jws.encode(payload, Key.load(priv_eckey, algo), algorithm=algo)
 
         with open(key_path(pub_key_file)) as pub_file:
             pub_eckey = ECAlgorithm.from_jwk(pub_file.read())
 
         assert isinstance(pub_eckey, EllipticCurvePublicKey)
 
-        jws.decode(jws_message, pub_eckey, algorithms=[algo])
+        jws.decode(jws_message, Key.load(pub_eckey, algo), algorithms=[algo])
 
     def test_ecdsa_related_algorithms(self, jws: PyJWS) -> None:
         jws = PyJWS()
@@ -905,16 +940,17 @@ class TestJWS:
             ".eyJzb21lIjoicGF5bG9hZCJ9"
             ".4twFt5NiznN84AWoo1d7KO1T_yoc0Z6XOpOVswacPZA"
         )
-        jws.decode(token, "secret", options={"verify_signature": False})
+        jws.decode(token, HS256_SECRET, options={"verify_signature": False})
 
     def test_decode_options_must_be_dict(self, jws: PyJWS, payload: bytes) -> None:
-        token = jws.encode(payload, "secret")
+        key = HS256_SECRET
+        token = jws.encode(payload, key)
 
         with pytest.raises(TypeError):
-            jws.decode(token, "secret", options=object())  # type: ignore[arg-type]
+            jws.decode(token, key, options=object())  # type: ignore[arg-type]
 
         with pytest.raises((TypeError, ValueError)):
-            jws.decode(token, "secret", options="something")  # type: ignore[arg-type]
+            jws.decode(token, key, options="something")  # type: ignore[arg-type]
 
     def test_custom_json_encoder(self, jws: PyJWS, payload: bytes) -> None:
         class CustomJSONEncoder(json.JSONEncoder):
@@ -925,10 +961,10 @@ class TestJWS:
         data = {"some_decimal": Decimal("2.2")}
 
         with pytest.raises(TypeError):
-            jws.encode(payload, "secret", headers=data)
+            jws.encode(payload, HS256_SECRET, headers=data)
 
         token = jws.encode(
-            payload, "secret", headers=data, json_encoder=CustomJSONEncoder
+            payload, HS256_SECRET, headers=data, json_encoder=CustomJSONEncoder
         )
 
         header, *_ = token.split(".")
@@ -941,7 +977,7 @@ class TestJWS:
         self, jws: PyJWS, payload: bytes
     ) -> None:
         headers = {"testheader": True}
-        token = jws.encode(payload, "secret", headers=headers)
+        token = jws.encode(payload, HS256_SECRET, headers=headers)
 
         encoded_header = token[0 : token.index(".")].encode()
         decoded_header = base64url_decode(encoded_header)
@@ -972,7 +1008,7 @@ class TestJWS:
         }
         """
         token = jws.encode(
-            payload.encode("utf-8"), "secret", headers={"typ": "secevent+jwt"}
+            payload.encode("utf-8"), HS256_SECRET, headers={"typ": "secevent+jwt"}
         )
 
         header = token[0 : token.index(".")].encode()
@@ -983,7 +1019,7 @@ class TestJWS:
         assert header_obj["typ"] == "secevent+jwt"
 
     def test_encode_with_typ_empty_string(self, jws: PyJWS, payload: bytes) -> None:
-        token = jws.encode(payload, "secret", headers={"typ": ""})
+        token = jws.encode(payload, HS256_SECRET, headers={"typ": ""})
 
         header = token[0 : token.index(".")].encode()
         header = base64url_decode(header)
@@ -992,7 +1028,7 @@ class TestJWS:
         assert "typ" not in header_obj
 
     def test_encode_with_typ_none(self, jws: PyJWS, payload: bytes) -> None:
-        token = jws.encode(payload, "secret", headers={"typ": None})
+        token = jws.encode(payload, HS256_SECRET, headers={"typ": None})
 
         header = token[0 : token.index(".")].encode()
         header = base64url_decode(header)
@@ -1002,7 +1038,7 @@ class TestJWS:
 
     def test_encode_with_typ_without_keywords(self, jws: PyJWS, payload: bytes) -> None:
         headers = {"foo": "bar"}
-        token = jws.encode(payload, "secret", "HS256", headers, None)
+        token = jws.encode(payload, HS256_SECRET, "HS256", headers, None)
 
         header = token[0 : token.index(".")].encode()
         header = base64url_decode(header)
@@ -1015,19 +1051,19 @@ class TestJWS:
         self, jws: PyJWS, payload: bytes
     ) -> None:
         with pytest.raises(InvalidTokenError) as exc:
-            jws.encode(payload, "secret", headers={"kid": 123})
+            jws.encode(payload, HS256_SECRET, headers={"kid": 123})
 
         assert "Key ID header parameter must be a string" == str(exc.value)
 
         with pytest.raises(InvalidTokenError) as exc:
-            jws.encode(payload, "secret", headers={"kid": None})
+            jws.encode(payload, HS256_SECRET, headers={"kid": None})
 
         assert "Key ID header parameter must be a string" == str(exc.value)
 
     def test_encode_decode_with_detached_content(
         self, jws: PyJWS, payload: bytes
     ) -> None:
-        secret = "secret"
+        secret = HS256_SECRET
         jws_message = jws.encode(
             payload, secret, algorithm="HS256", is_payload_detached=True
         )
@@ -1037,7 +1073,7 @@ class TestJWS:
     def test_decode_rejects_detached_payload_for_attached_content(
         self, jws: PyJWS, payload: bytes
     ) -> None:
-        secret = "secret"
+        secret = HS256_SECRET
         jws_message = jws.encode(payload, secret, algorithm="HS256")
 
         with pytest.raises(DecodeError, match="detached_payload.*b64.*false"):
@@ -1051,7 +1087,7 @@ class TestJWS:
     def test_encode_detached_content_with_b64_header(
         self, jws: PyJWS, payload: bytes
     ) -> None:
-        secret = "secret"
+        secret = HS256_SECRET
 
         # Check that detached content is automatically detected when b64 is false
         headers = {"b64": False}
@@ -1082,7 +1118,7 @@ class TestJWS:
     ) -> None:
         # RFC 7797 §3: producers MUST list "b64" in "crit" whenever "b64"
         # appears in the protected header.
-        secret = "secret"
+        secret = HS256_SECRET
         token = jws.encode(payload, secret, algorithm="HS256", is_payload_detached=True)
 
         msg_header, _, _ = token.split(".")
@@ -1094,7 +1130,7 @@ class TestJWS:
     def test_encode_b64_false_preserves_existing_crit_entries(
         self, jws: PyJWS, payload: bytes
     ) -> None:
-        secret = "secret"
+        secret = HS256_SECRET
         # Caller-supplied crit (containing a hypothetical extension that
         # PyJWT does support) should be preserved alongside the auto-added
         # "b64" marker.
@@ -1138,7 +1174,9 @@ class TestJWS:
         ).decode()
 
         with pytest.raises(DecodeError, match="Payload segment must be empty"):
-            jws.decode(token, secret, algorithms=["HS256"], detached_payload=payload)
+            jws.decode(
+                token, HS256_SECRET, algorithms=["HS256"], detached_payload=payload
+            )
 
     def test_decode_b64_false_without_crit_b64_is_rejected(
         self, jws: PyJWS, payload: bytes
@@ -1159,12 +1197,14 @@ class TestJWS:
         token = b".".join([header_b64, b"", base64url_encode(sig)]).decode()
 
         with pytest.raises(InvalidTokenError, match="b64.*crit"):
-            jws.decode(token, secret, algorithms=["HS256"], detached_payload=payload)
+            jws.decode(
+                token, HS256_SECRET, algorithms=["HS256"], detached_payload=payload
+            )
 
     def test_decode_detached_content_without_proper_argument(
         self, jws: PyJWS, payload: bytes
     ) -> None:
-        example_secret = "secret"
+        example_secret = HS256_SECRET
         example_jws = jws.encode(
             payload, example_secret, algorithm="HS256", is_payload_detached=True
         )
@@ -1180,7 +1220,7 @@ class TestJWS:
     def test_decode_warns_on_unsupported_kwarg(
         self, jws: PyJWS, payload: bytes
     ) -> None:
-        secret = "secret"
+        secret = HS256_SECRET
         jws_message = jws.encode(
             payload, secret, algorithm="HS256", is_payload_detached=True
         )
@@ -1202,7 +1242,7 @@ class TestJWS:
     def test_decode_complete_warns_on_unuspported_kwarg(
         self, jws: PyJWS, payload: bytes
     ) -> None:
-        secret = "secret"
+        secret = HS256_SECRET
         jws_message = jws.encode(
             payload, secret, algorithm="HS256", is_payload_detached=True
         )
@@ -1224,7 +1264,7 @@ class TestJWS:
     def test_decode_rejects_unknown_crit_extension(
         self, jws: PyJWS, payload: bytes
     ) -> None:
-        secret = "secret"
+        secret = HS256_SECRET
         token = jws.encode(
             payload,
             secret,
@@ -1236,7 +1276,7 @@ class TestJWS:
             jws.decode(token, secret, algorithms=["HS256"])
 
     def test_decode_rejects_empty_crit(self, jws: PyJWS, payload: bytes) -> None:
-        secret = "secret"
+        secret = HS256_SECRET
         token = jws.encode(
             payload,
             secret,
@@ -1248,7 +1288,7 @@ class TestJWS:
             jws.decode(token, secret, algorithms=["HS256"])
 
     def test_decode_rejects_non_list_crit(self, jws: PyJWS, payload: bytes) -> None:
-        secret = "secret"
+        secret = HS256_SECRET
         token = jws.encode(
             payload,
             secret,
@@ -1262,7 +1302,7 @@ class TestJWS:
     def test_decode_rejects_crit_with_non_string_values(
         self, jws: PyJWS, payload: bytes
     ) -> None:
-        secret = "secret"
+        secret = HS256_SECRET
         token = jws.encode(
             payload,
             secret,
@@ -1276,7 +1316,7 @@ class TestJWS:
     def test_decode_rejects_crit_extension_missing_from_header(
         self, jws: PyJWS, payload: bytes
     ) -> None:
-        secret = "secret"
+        secret = HS256_SECRET
         token = jws.encode(
             payload,
             secret,
@@ -1290,7 +1330,7 @@ class TestJWS:
     def test_decode_accepts_supported_crit_extension(
         self, jws: PyJWS, payload: bytes
     ) -> None:
-        secret = "secret"
+        secret = HS256_SECRET
         token = jws.encode(
             payload,
             secret,
@@ -1310,7 +1350,7 @@ class TestJWS:
     def test_get_unverified_header_rejects_unknown_crit(
         self, jws: PyJWS, payload: bytes
     ) -> None:
-        secret = "secret"
+        secret = HS256_SECRET
         token = jws.encode(
             payload,
             secret,
@@ -1335,10 +1375,14 @@ class TestEncodeFalsyHeaderAlg:
     def test_token_alg_is_the_signing_alg(self, alg: Any) -> None:
         secret = "a" * 32
         jws = PyJWS()
-        token = jws.encode(b"payload", secret, algorithm="HS384", headers={"alg": alg})
+        with raw_key_warning():
+            token = jws.encode(
+                b"payload", secret, algorithm="HS384", headers={"alg": alg}
+            )
 
         assert jws.get_unverified_header(token)["alg"] == "HS384"
-        assert jws.decode(token, secret, algorithms=["HS384"]) == b"payload"
+        key = Key.from_secret(secret, "HS384")
+        assert jws.decode(token, key, algorithms=["HS384"]) == b"payload"
 
     def test_unsecured_token(self) -> None:
         jws = PyJWS()
@@ -1354,7 +1398,8 @@ class TestMixedAlgorithmsDeprecation:
     secret = b"0123456789abcdef0123456789abcdef"
 
     def _hs256_token(self) -> str:
-        return PyJWS().encode(b"payload", self.secret, algorithm="HS256")
+        key = Key.from_secret(self.secret, "HS256")
+        return PyJWS().encode(b"payload", key, algorithm="HS256")
 
     @crypto_required
     @pytest.mark.parametrize(
@@ -1373,13 +1418,15 @@ class TestMixedAlgorithmsDeprecation:
     ) -> None:
         key = self.secret.decode() if as_str else self.secret
 
-        with pytest.warns(InsecureAlgorithmsWarning, match="jwt.Key.from_secret"):
+        with pytest.warns(
+            InsecureAlgorithmsWarning, match=r"jwt\.Key\.load\(key, algorithm\)"
+        ):
             assert PyJWS().decode(self._hs256_token(), key, algorithms) == b"payload"
 
     @crypto_required
     def test_warns_whatever_the_token_alg(self) -> None:
-        with open(key_path("testkey_rsa.priv"), "rb") as f:
-            rs256_token = PyJWS().encode(b"payload", f.read(), algorithm="RS256")
+        private_key = load_key("testkey_rsa.priv", "RS256")
+        rs256_token = PyJWS().encode(b"payload", private_key, algorithm="RS256")
 
         with pytest.raises(InvalidKeyError), pytest.warns(InsecureAlgorithmsWarning):
             PyJWS().decode(rs256_token, self.secret, ["HS256", "RS256"])
@@ -1388,21 +1435,22 @@ class TestMixedAlgorithmsDeprecation:
         "algorithms", [["HS256"], ["HS256", "HS512"], ["HS256", "none"]]
     )
     def test_single_family_does_not_warn(self, algorithms: list[str]) -> None:
-        assert PyJWS().decode(self._hs256_token(), self.secret, algorithms) == (
-            b"payload"
-        )
+        token = self._hs256_token()
+        with raw_key_warning():
+            assert PyJWS().decode(token, self.secret, algorithms) == b"payload"
 
     @crypto_required
     @pytest.mark.parametrize("algorithms", ["RS256,HS256", "HS256 RS256"])
     def test_str_naming_both_families_warns(self, algorithms: str) -> None:
         # A str allow-list matches by substring, so it admits both families.
-        with pytest.warns(InsecureAlgorithmsWarning):
-            assert PyJWS().decode(self._hs256_token(), self.secret, algorithms) == (
-                b"payload"
-            )
+        token = self._hs256_token()
+        with pytest.warns(InsecureAlgorithmsWarning), str_algorithms_warning():
+            assert PyJWS().decode(token, self.secret, algorithms) == b"payload"
 
     def test_str_naming_one_family_does_not_warn(self) -> None:
-        assert PyJWS().decode(self._hs256_token(), self.secret, "HS256") == b"payload"
+        token = self._hs256_token()
+        with raw_key_warning(), str_algorithms_warning():
+            assert PyJWS().decode(token, self.secret, "HS256") == b"payload"
 
     @pytest.mark.parametrize(
         "make",
@@ -1419,7 +1467,9 @@ class TestMixedAlgorithmsDeprecation:
         "ignore:algorithms should be a collection:jwt.warnings.RemovedInPyjwt3Warning"
     )
     def test_one_shot_iterables_are_not_consumed(self, make: Callable[[], Any]) -> None:
-        assert PyJWS().decode(self._hs256_token(), self.secret, make()) == b"payload"
+        token = self._hs256_token()
+        with raw_key_warning():
+            assert PyJWS().decode(token, self.secret, make()) == b"payload"
 
     @pytest.mark.filterwarnings(
         "ignore:algorithms should be a collection:jwt.warnings.RemovedInPyjwt3Warning"
@@ -1434,7 +1484,8 @@ class TestMixedAlgorithmsDeprecation:
 
         token = self._hs256_token()
 
-        assert PyJWS().decode(token, self.secret, Allowed("HS256")) == b"payload"  # type: ignore[arg-type]
+        with raw_key_warning():
+            assert PyJWS().decode(token, self.secret, Allowed("HS256")) == b"payload"  # type: ignore[arg-type]
         if has_crypto:
             with pytest.warns(InsecureAlgorithmsWarning):
                 PyJWS().decode(token, self.secret, Allowed("HS256", "RS256"))  # type: ignore[arg-type]
@@ -1449,9 +1500,9 @@ class TestMixedAlgorithmsDeprecation:
                     raise KeyError(name)
                 return True
 
-        assert PyJWS().decode(self._hs256_token(), self.secret, OnlyHS256()) == (  # type: ignore[arg-type]
-            b"payload"
-        )
+        token = self._hs256_token()
+        with raw_key_warning():
+            assert PyJWS().decode(token, self.secret, OnlyHS256()) == b"payload"  # type: ignore[arg-type]
 
     @pytest.mark.filterwarnings(
         "ignore:algorithms should be a collection:jwt.warnings.RemovedInPyjwt3Warning"
@@ -1466,9 +1517,10 @@ class TestMixedAlgorithmsDeprecation:
 
         token = self._hs256_token()
 
-        assert PyJWS().decode(token, self.secret, OneShot("HS256", "RS256")) == (  # type: ignore[arg-type]
-            b"payload"
-        )
+        with raw_key_warning():
+            assert PyJWS().decode(token, self.secret, OneShot("HS256", "RS256")) == (  # type: ignore[arg-type]
+                b"payload"
+            )
 
     @crypto_required
     @pytest.mark.filterwarnings(
@@ -1499,9 +1551,11 @@ class TestMixedAlgorithmsDeprecation:
                     jws.register_algorithm("XH256", HMACAlgorithm(HMACAlgorithm.SHA256))
                 return super().__contains__(name)
 
-        token = jws.encode(b"payload", self.secret, algorithm="HS256")
+        key = Key.from_secret(self.secret, "HS256")
+        token = jws.encode(b"payload", key, algorithm="HS256")
 
-        assert jws.decode(token, self.secret, Registering(["HS256"])) == b"payload"
+        with raw_key_warning():
+            assert jws.decode(token, self.secret, Registering(["HS256"])) == b"payload"
 
     def test_warning_is_shown_by_default(self) -> None:
         assert issubclass(InsecureAlgorithmsWarning, UserWarning)
@@ -1519,12 +1573,11 @@ class TestMixedAlgorithmsDeprecation:
     def test_non_collection_algorithms_are_deprecated(
         self, make: Callable[[], Any]
     ) -> None:
+        key = Key.from_secret(self.secret, "HS256")
         with pytest.warns(
             RemovedInPyjwt3Warning, match="should be a collection"
         ) as record:
-            assert PyJWS().decode(self._hs256_token(), self.secret, make()) == (
-                b"payload"
-            )
+            assert PyJWS().decode(self._hs256_token(), key, make()) == b"payload"
 
         assert record[0].filename == __file__
 
@@ -1535,58 +1588,61 @@ class TestMixedAlgorithmsDeprecation:
             ("HS256",),
             {"HS256"},
             frozenset(["HS256"]),
-            "HS256",
             {"HS256": None},
             {"HS256": None}.keys(),
             deque(["HS256"]),
         ],
     )
     def test_collections_are_not_deprecated(self, algorithms: Any) -> None:
-        assert PyJWS().decode(self._hs256_token(), self.secret, algorithms) == (
-            b"payload"
-        )
+        key = Key.from_secret(self.secret, "HS256")
+        assert PyJWS().decode(self._hs256_token(), key, algorithms) == b"payload"
 
     def test_unhashable_entry(self) -> None:
         algorithms = cast(list[str], [["other"], "HS256"])
 
-        assert PyJWS().decode(self._hs256_token(), self.secret, algorithms) == (
-            b"payload"
-        )
+        token = self._hs256_token()
+        with raw_key_warning():
+            assert PyJWS().decode(token, self.secret, algorithms) == b"payload"
 
     @crypto_required
     def test_unregistered_asymmetric_name_does_not_warn(self) -> None:
         jws = PyJWS()
         jws.unregister_algorithm("RS256")
 
-        assert jws.decode(self._hs256_token(), self.secret, ["HS256", "RS256"]) == (
-            b"payload"
-        )
+        token = self._hs256_token()
+        with raw_key_warning():
+            assert jws.decode(token, self.secret, ["HS256", "RS256"]) == b"payload"
 
     @crypto_required
     def test_asymmetric_only_does_not_warn(self) -> None:
-        with open(key_path("testkey_rsa.priv"), "rb") as f:
-            token = PyJWS().encode(b"payload", f.read(), algorithm="RS256")
+        private_key = load_key("testkey_rsa.priv", "RS256")
+        token = PyJWS().encode(b"payload", private_key, algorithm="RS256")
         with open(key_path("testkey_rsa.pub"), "rb") as f:
             public_key = f.read()
 
-        assert PyJWS().decode(token, public_key, ["RS256", "PS256"]) == b"payload"
+        with raw_key_warning():
+            assert PyJWS().decode(token, public_key, ["RS256", "PS256"]) == b"payload"
 
     def test_unverified_decode_does_not_warn(self) -> None:
-        decoded = PyJWS().decode(
-            self._hs256_token(),
-            self.secret,
-            ["HS256", "RS256"],
-            options={"verify_signature": False},
-        )
+        token = self._hs256_token()
+        with raw_key_warning():
+            decoded = PyJWS().decode(
+                token,
+                self.secret,
+                ["HS256", "RS256"],
+                options={"verify_signature": False},
+            )
         assert decoded == b"payload"
 
     @no_crypto_required
     def test_unregistered_asymmetric_algorithm_does_not_warn(self) -> None:
         # Without cryptography, RS256 is not registered, so the list does not
         # name an asymmetric algorithm this instance can use.
-        assert PyJWS().decode(self._hs256_token(), self.secret, ["HS256", "RS256"]) == (
-            b"payload"
-        )
+        token = self._hs256_token()
+        with raw_key_warning():
+            assert PyJWS().decode(token, self.secret, ["HS256", "RS256"]) == (
+                b"payload"
+            )
 
     @staticmethod
     def _custom_algorithm(asymmetric: Optional[bool]) -> Any:
@@ -1638,7 +1694,8 @@ class TestMixedAlgorithmsDeprecation:
         jws.register_algorithm("XH256", CustomHMAC(CustomHMAC.SHA256))
         jws.register_algorithm("XR256", CustomRSA(CustomRSA.SHA256))
         token = self._hs256_token()
-        hs_custom = jws.encode(b"payload", self.secret, algorithm="XH256")
+        xh256_key = Key.from_secret(self.secret, "XH256", jws=jws)
+        hs_custom = jws.encode(b"payload", xh256_key, algorithm="XH256")
 
         with pytest.warns(InsecureAlgorithmsWarning):
             assert jws.decode(token, self.secret, ["HS256", "XR256"]) == b"payload"
@@ -1664,9 +1721,9 @@ class TestMixedAlgorithmsDeprecation:
             warnings.simplefilter("ignore", RemovedInPyjwt3Warning)
             jws.register_algorithm("XX", self._custom_algorithm(asymmetric))
 
-        assert jws.decode(self._hs256_token(), self.secret, ["HS256", "XX"]) == (
-            b"payload"
-        )
+        token = self._hs256_token()
+        with raw_key_warning():
+            assert jws.decode(token, self.secret, ["HS256", "XX"]) == b"payload"
 
     @pytest.mark.parametrize("value", ["yes", 1, 0])
     def test_registering_algorithm_with_non_bool_is_asymmetric_warns(
@@ -1677,9 +1734,9 @@ class TestMixedAlgorithmsDeprecation:
             jws.register_algorithm("XX", self._custom_algorithm(value))
 
         # Only True counts as asymmetric.
-        assert jws.decode(self._hs256_token(), self.secret, ["HS256", "XX"]) == (
-            b"payload"
-        )
+        token = self._hs256_token()
+        with raw_key_warning():
+            assert jws.decode(token, self.secret, ["HS256", "XX"]) == b"payload"
 
     def test_is_asymmetric_set_per_instance(self) -> None:
         from jwt.algorithms import Algorithm
@@ -1748,7 +1805,9 @@ class TestMixedAlgorithmsDeprecation:
             private_key = cast(
                 RSAPrivateKey, load_pem_private_key(f.read(), password=None)
             )
-        rs256_token = PyJWS().encode(b"payload", private_key, algorithm="RS256")
+        rs256_token = PyJWS().encode(
+            b"payload", Key.load(private_key, "RS256"), algorithm="RS256"
+        )
         mixed = ["HS256", "RS256"]
         jwk = PyJWK.from_dict(
             {"kty": "oct", "alg": "HS256", "k": base64url_encode(self.secret).decode()}
@@ -1759,15 +1818,18 @@ class TestMixedAlgorithmsDeprecation:
             PyJWS().decode(self._hs256_token(), Key.from_secret(self.secret), mixed)
             == b"payload"
         )
-        assert (
-            PyJWS().decode(rs256_token, private_key.public_key(), mixed) == b"payload"
-        )
+        with raw_key_warning():
+            assert (
+                PyJWS().decode(rs256_token, private_key.public_key(), mixed)
+                == b"payload"
+            )
 
     @crypto_required
     def test_stacklevel_points_at_the_caller(self) -> None:
         import jwt
 
-        token = jwt.encode({"some": "payload"}, self.secret, algorithm="HS256")
+        key = Key.from_secret(self.secret, "HS256")
+        token = jwt.encode({"some": "payload"}, key, algorithm="HS256")
         mixed = ["HS256", "RS256"]
         calls: list[Callable[[], object]] = [
             lambda: jwt.decode(token, self.secret, algorithms=mixed),
@@ -1791,7 +1853,8 @@ class TestMixedAlgorithmsDeprecation:
 
         import jwt
 
-        token = jwt.encode({"some": "payload"}, self.secret, algorithm="HS256")
+        key = Key.from_secret(self.secret, "HS256")
+        token = jwt.encode({"some": "payload"}, key, algorithm="HS256")
         # A caller whose code object has a relative filename, as in frozen
         # apps, bytecode-only installs and code run with exec().
         code = compile(
@@ -1892,7 +1955,9 @@ def verifying_jwk(kind: str, algorithm: Optional[str] = None) -> PyJWK:
 
 def sign_for_jwk(kind: str, alg: str, payload: bytes = PAYLOAD, **kwargs: Any) -> str:
     signing_key = PyJWK(load_jwk_without_alg(JWKS_WITHOUT_ALG[kind][1]))
-    return PyJWS().encode(payload, signing_key.key, algorithm=alg, **kwargs)
+    return PyJWS().encode(
+        payload, Key.load(signing_key.key, alg), algorithm=alg, **kwargs
+    )
 
 
 def token_with_alg(alg: str) -> str:
@@ -2105,9 +2170,11 @@ class TestJWSWithJWKWithoutAlg:
         key = verifying_jwk(kind)
         token = sign_for_jwk(kind, alg)
 
-        assert jws.decode(token, key, algorithms=alg) == PAYLOAD
+        with str_algorithms_warning():
+            assert jws.decode(token, key, algorithms=alg) == PAYLOAD
         with pytest.raises(InvalidAlgorithmError, match="not allowed"):
-            jws.decode(token, key, algorithms=key.algorithm_name)
+            with str_algorithms_warning():
+                jws.decode(token, key, algorithms=key.algorithm_name)
 
     @pytest.mark.parametrize("alg", ["HS256", "HS384"])
     def test_oct_key_rejects_hmac_algorithm_when_only_rsa_is_listed(
@@ -2266,9 +2333,11 @@ class TestJWSWithJWKWithoutAlg:
         pyjwt = PyJWT()
         pyjwt._jws.unregister_algorithm(derived)
 
-        token = PyJWT().encode(claims, signing_key, algorithm=alg)
+        token = PyJWT().encode(claims, Key.load(signing_key, alg), algorithm=alg)
         assert pyjwt.decode(token, key, algorithms=[alg]) == claims
-        token = PyJWT().encode(claims, signing_key, algorithm=derived)
+        token = PyJWT().encode(
+            claims, Key.load(signing_key, derived), algorithm=derived
+        )
         with pytest.raises(InvalidAlgorithmError, match="Algorithm not supported"):
             pyjwt.decode(token, key, algorithms=[derived, alg])
 
@@ -2339,3 +2408,78 @@ class TestJWSWithJWKWithoutAlg:
 
         assert key.algorithm_name == verifying_jwk(kind).algorithm_name
         assert jws.decode(sign_for_jwk(kind, alg), key, algorithms=[alg]) == PAYLOAD
+
+
+class TestStrAlgorithmsDeprecation:
+    """algorithms given as a str is matched by substring. It is deprecated,
+    and PyJWT 3 raises TypeError for it."""
+
+    secret = "a-secret-that-is-at-least-32-bytes-long"
+
+    def _key(self) -> Key:
+        return Key.from_secret(self.secret)
+
+    @pytest.mark.parametrize(
+        "decode",
+        [
+            lambda tok, key: PyJWS().decode(tok, key, algorithms="HS256"),
+            lambda tok, key: PyJWS().decode_complete(tok, key, algorithms="HS256"),
+            lambda tok, key: PyJWT().decode(tok, key, algorithms="HS256"),
+            lambda tok, key: api_jws.decode(tok, key, algorithms="HS256"),
+        ],
+    )
+    def test_decode_warns_once_at_the_caller(
+        self, decode: Callable[[str, Key], Any]
+    ) -> None:
+        key = self._key()
+        token = PyJWS().encode(b'{"a":1}', key)
+        with warnings.catch_warnings(record=True) as record:
+            warnings.simplefilter("always")
+            decode(token, key)
+
+        assert [w.category for w in record] == [RemovedInPyjwt3Warning]
+        assert record[0].filename == __file__
+        message = str(record[0].message)
+        assert "not a str" in message
+        assert "matched by substring" in message
+        assert "TypeError in PyJWT 3" in message
+
+    def test_message_does_not_include_the_value(self) -> None:
+        key = self._key()
+        token = PyJWS().encode(b"payload", key)
+        with str_algorithms_warning() as record:
+            PyJWS().decode(token, key, algorithms="HS256,unique-value")
+        assert "unique-value" not in str(record[0].message)
+
+    @crypto_required
+    def test_substring_match_still_works_and_warns(self) -> None:
+        # The hazard the warning is about: "ES256K" contains "ES256".
+        key = load_key("testkey_ec.priv", "ES256")
+        token = PyJWS().encode(b"payload", key)
+        verifying = load_key("testkey_ec.pub", "ES256")
+
+        with str_algorithms_warning():
+            assert PyJWS().decode(token, verifying, algorithms="ES256K") == b"payload"
+
+    def test_warns_without_verification(self) -> None:
+        token = PyJWS().encode(b"payload", self._key())
+        with str_algorithms_warning():
+            PyJWS().decode(
+                token, algorithms="HS256", options={"verify_signature": False}
+            )
+
+    def test_constructor_warns_at_the_caller(self) -> None:
+        with str_algorithms_warning() as record:
+            jws = PyJWS(algorithms="HS256")
+        assert record[0].filename == __file__
+        assert "split into characters" in str(record[0].message)
+        # Unchanged behaviour: every multi-character name is disabled.
+        assert sorted(jws.get_algorithms()) == ["2", "5", "6", "H", "S"]
+
+    @pytest.mark.parametrize("algorithms", [["HS256"], ("HS256",), {"HS256"}, None])
+    def test_other_values_do_not_warn(self, algorithms: Any) -> None:
+        key = self._key()
+        token = PyJWS(algorithms=algorithms).encode(b"payload", key)
+        assert PyJWS(algorithms=algorithms).decode(token, key, algorithms) == (
+            b"payload"
+        )

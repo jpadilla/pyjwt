@@ -15,7 +15,7 @@ from jwt.exceptions import (
     InvalidKeyError,
     MissingCryptographyError,
 )
-from jwt.warnings import InsecureKeyLengthWarning
+from jwt.warnings import InsecureKeyLengthWarning, RemovedInPyjwt3Warning
 
 from .utils import crypto_required, key_path, no_crypto_required
 
@@ -144,7 +144,7 @@ class TestFromSecret:
     def test_secret_from_public_pem_rejects_rs256_token(self) -> None:
         private_key = _private("testkey_rsa.priv")
         key = Key.from_secret(_public_pem(private_key))
-        token = jwt.encode(PAYLOAD, private_key, algorithm="RS256")
+        token = jwt.encode(PAYLOAD, Key.load(private_key, "RS256"), algorithm="RS256")
 
         with pytest.raises(InvalidAlgorithmError):
             jwt.decode(token, key)
@@ -198,7 +198,9 @@ class TestLoad:
     def test_openssh_public_key(self, algorithm: str, private_name: str) -> None:
         private_key = _private(private_name)
         verifying = Key.load(_public_openssh(private_key), algorithm)
-        token = jwt.encode(PAYLOAD, private_key, algorithm=algorithm)
+        token = jwt.encode(
+            PAYLOAD, Key.load(private_key, algorithm), algorithm=algorithm
+        )
 
         assert jwt.decode(token, verifying) == PAYLOAD
 
@@ -429,7 +431,7 @@ class TestDecode:
             jwt.decode(token, key, algorithms=["HS512"])
 
     def test_token_with_other_hmac_alg_rejected(self) -> None:
-        token = jwt.encode(PAYLOAD, SECRET, algorithm="HS512")
+        token = jwt.encode(PAYLOAD, Key.from_secret(SECRET, "HS512"), algorithm="HS512")
         key = Key.from_secret(SECRET, "HS256")
 
         with pytest.raises(InvalidAlgorithmError):
@@ -495,7 +497,8 @@ class TestInstanceRegistry:
         jws = PyJWS(algorithms=["RS256"])
 
         with pytest.raises(NotImplementedError, match="Algorithm not supported"):
-            jws.encode(b"payload", SECRET, algorithm="HS256")
+            with pytest.warns(RemovedInPyjwt3Warning):
+                jws.encode(b"payload", SECRET, algorithm="HS256")
         with pytest.raises(NotImplementedError, match="Algorithm not supported"):
             jws.encode(b"payload", Key.from_secret(SECRET))
 
@@ -663,10 +666,8 @@ class TestInstanceAlgorithms:
             jwt.unregister_algorithm("HS256")
             jwt.register_algorithm("HS256", HMACAlgorithm(HMACAlgorithm.SHA256))
 
-        assert (
-            jwt.decode(jwt.encode(PAYLOAD, Key.from_secret(SECRET)), SECRET, ["HS256"])
-            == PAYLOAD
-        )
+        key = Key.from_secret(SECRET)
+        assert jwt.decode(jwt.encode(PAYLOAD, key), key, ["HS256"]) == PAYLOAD
 
     def test_pyjwt_instance(self) -> None:
         from jwt.algorithms import HMACAlgorithm

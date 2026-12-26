@@ -37,7 +37,8 @@ if TYPE_CHECKING:
 class Key:
     """A prepared key bound to one algorithm.
 
-    Build one with :meth:`Key.from_secret` or :meth:`Key.load`, then pass it
+    Build one with :meth:`Key.load`, or with :meth:`Key.from_secret` for an
+    HMAC secret that :meth:`Key.load` refuses, then pass it
     as the ``key`` to :func:`jwt.encode` and :func:`jwt.decode`. Encoding signs
     with the bound algorithm, and decoding accepts only tokens whose ``alg``
     header names it, so ``algorithms`` can be left out.
@@ -91,6 +92,10 @@ class Key:
         DER or JWK key is still used as the secret, because the call declares
         it one. The key is bound to ``algorithm``, so it never verifies a token
         whose ``alg`` names another algorithm.
+
+        Prefer ``Key.load(secret, "HS256")``, which refuses a secret that looks
+        like a key. Use this method only for a secret that :meth:`Key.load`
+        refuses.
 
         .. warning::
 

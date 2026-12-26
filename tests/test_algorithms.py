@@ -9,6 +9,7 @@ import pytest
 from jwt.algorithms import Algorithm, HMACAlgorithm, NoneAlgorithm, has_crypto
 from jwt.exceptions import InvalidKeyError
 from jwt.utils import base64url_decode
+from jwt.warnings import RemovedInPyjwt3Warning
 
 from .keys import load_ec_pub_key_p_521, load_hmac_key, load_rsa_pub_key
 from .utils import crypto_required, key_path, p192_required, rsa_private_jwk
@@ -1969,7 +1970,7 @@ class TestECCurveValidation:
         assert isinstance(p384_key, EllipticCurvePrivateKey)
 
         # Encoding should fail
-        with pytest.raises(InvalidKeyError):
+        with pytest.raises(InvalidKeyError), pytest.warns(RemovedInPyjwt3Warning):
             jwt.encode({"hello": "world"}, p384_key, algorithm="ES256")
 
         # Create a valid token with P-256 key
@@ -1978,7 +1979,8 @@ class TestECCurveValidation:
 
         assert isinstance(p256_key, EllipticCurvePrivateKey)
 
-        token = jwt.encode({"hello": "world"}, p256_key, algorithm="ES256")
+        with pytest.warns(RemovedInPyjwt3Warning):
+            token = jwt.encode({"hello": "world"}, p256_key, algorithm="ES256")
 
         # Decoding with wrong curve key should fail
         with open(key_path("jwk_ec_pub_P-384.json")) as keyfile:
@@ -1986,7 +1988,7 @@ class TestECCurveValidation:
 
         assert isinstance(p384_pub_key, EllipticCurvePublicKey)
 
-        with pytest.raises(InvalidKeyError):
+        with pytest.raises(InvalidKeyError), pytest.warns(RemovedInPyjwt3Warning):
             jwt.decode(token, p384_pub_key, algorithms=["ES256"])
 
         # Decoding with correct curve key should succeed
@@ -1995,7 +1997,8 @@ class TestECCurveValidation:
 
         assert isinstance(p256_pub_key, EllipticCurvePublicKey)
 
-        decoded = jwt.decode(token, p256_pub_key, algorithms=["ES256"])
+        with pytest.warns(RemovedInPyjwt3Warning):
+            decoded = jwt.decode(token, p256_pub_key, algorithms=["ES256"])
         assert decoded == {"hello": "world"}
 
 
@@ -2126,14 +2129,22 @@ class TestKeyLengthValidation:
 
         jws = jwt.PyJWS()
         with pytest.warns(jwt.InsecureKeyLengthWarning, match="below"):
-            jws.encode(b'{"test":"payload"}', b"short", algorithm="HS256")
+            jws.encode(
+                b'{"test":"payload"}',
+                jwt.Key.from_secret(b"short", "HS256"),
+                algorithm="HS256",
+            )
 
     def test_pyjws_encode_enforces_short_hmac_key(self) -> None:
         import jwt
 
         jws = jwt.PyJWS(options={"enforce_minimum_key_length": True})
         with pytest.raises(InvalidKeyError, match="below"):
-            jws.encode(b'{"test":"payload"}', b"short", algorithm="HS256")
+            jws.encode(
+                b'{"test":"payload"}',
+                jwt.Key.from_secret(b"short", "HS256"),
+                algorithm="HS256",
+            )
 
     def test_pyjws_encode_no_warning_adequate_key(self) -> None:
         import warnings
@@ -2143,7 +2154,11 @@ class TestKeyLengthValidation:
         jws = jwt.PyJWS()
         with warnings.catch_warnings():
             warnings.simplefilter("error", jwt.InsecureKeyLengthWarning)
-            jws.encode(b'{"test":"payload"}', b"a" * 32, algorithm="HS256")
+            jws.encode(
+                b'{"test":"payload"}',
+                jwt.Key.from_secret(b"a" * 32, "HS256"),
+                algorithm="HS256",
+            )
 
     # --- PyJWT integration tests ---
 
@@ -2151,19 +2166,27 @@ class TestKeyLengthValidation:
         import jwt
 
         with pytest.warns(jwt.InsecureKeyLengthWarning):
-            jwt.encode({"hello": "world"}, "short", algorithm="HS256")
+            jwt.encode(
+                {"hello": "world"},
+                jwt.Key.from_secret("short", "HS256"),
+                algorithm="HS256",
+            )
 
     def test_pyjwt_encode_enforces_short_hmac_key(self) -> None:
         import jwt
 
         pyjwt = jwt.PyJWT(options={"enforce_minimum_key_length": True})
         with pytest.raises(InvalidKeyError, match="below"):
-            pyjwt.encode({"hello": "world"}, "short", algorithm="HS256")
+            pyjwt.encode(
+                {"hello": "world"},
+                jwt.Key.from_secret("short", "HS256"),
+                algorithm="HS256",
+            )
 
     def test_pyjwt_decode_enforces_short_hmac_key(self) -> None:
         import jwt
 
-        adequate_key = "a" * 32
+        adequate_key = jwt.Key.from_secret("a" * 32, "HS256")
         token = jwt.encode({"hello": "world"}, adequate_key, algorithm="HS256")
 
         pyjwt = jwt.PyJWT(options={"enforce_minimum_key_length": True})
@@ -2174,7 +2197,9 @@ class TestKeyLengthValidation:
         # Decoding with short key should raise
         pyjwt_enforce = jwt.PyJWT(options={"enforce_minimum_key_length": True})
         with pytest.raises(InvalidKeyError):
-            pyjwt_enforce.decode(token, "short", algorithms=["HS256"])
+            pyjwt_enforce.decode(
+                token, jwt.Key.from_secret("short", "HS256"), algorithms=["HS256"]
+            )
 
     def test_pyjwt_decode_honors_per_call_enforce_minimum_key_length(self) -> None:
         # Regression: per-call options passed to PyJWT.decode() must be
@@ -2183,14 +2208,14 @@ class TestKeyLengthValidation:
         # PyJWS._verify_signature.
         import jwt
 
-        adequate_key = "a" * 32
+        adequate_key = jwt.Key.from_secret("a" * 32, "HS256")
         token = jwt.encode({"hello": "world"}, adequate_key, algorithm="HS256")
 
         # Module-level singleton path with per-call enforcement.
         with pytest.raises(InvalidKeyError, match="below"):
             jwt.decode(
                 token,
-                "short",
+                jwt.Key.from_secret("short", "HS256"),
                 algorithms=["HS256"],
                 options={"enforce_minimum_key_length": True},
             )
@@ -2200,7 +2225,7 @@ class TestKeyLengthValidation:
         with pytest.raises(InvalidKeyError, match="below"):
             pyjwt.decode(
                 token,
-                "short",
+                jwt.Key.from_secret("short", "HS256"),
                 algorithms=["HS256"],
                 options={"enforce_minimum_key_length": True},
             )
@@ -2212,7 +2237,11 @@ class TestKeyLengthValidation:
 
         with warnings.catch_warnings():
             warnings.simplefilter("error", jwt.InsecureKeyLengthWarning)
-            jwt.encode({"hello": "world"}, "a" * 32, algorithm="HS256")
+            jwt.encode(
+                {"hello": "world"},
+                jwt.Key.from_secret("a" * 32, "HS256"),
+                algorithm="HS256",
+            )
 
     def test_global_register_algorithm_works_with_encode(self) -> None:
         """Backward compat: jwt.register_algorithm + jwt.encode use the same JWS."""
@@ -2220,6 +2249,7 @@ class TestKeyLengthValidation:
 
         # This test just verifies the global path still works
         # (register_algorithm and encode share the same JWS instance)
-        token = jwt.encode({"hello": "world"}, "a" * 32, algorithm="HS256")
-        decoded = jwt.decode(token, "a" * 32, algorithms=["HS256"])
+        key = jwt.Key.from_secret("a" * 32, "HS256")
+        token = jwt.encode({"hello": "world"}, key, algorithm="HS256")
+        decoded = jwt.decode(token, key, algorithms=["HS256"])
         assert decoded == {"hello": "world"}

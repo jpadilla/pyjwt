@@ -315,7 +315,7 @@ class TestPyJWKClient:
 
         data = jwt.decode(
             token,
-            signing_key.key,
+            signing_key,
             algorithms=["RS256"],
             audience="https://expenses-api",
             options={"verify_exp": False},
@@ -1153,7 +1153,7 @@ def test_client_skips_unusable_jwk_set_member(unusable: dict[str, Any]) -> None:
         usable = json.load(keyfile)
     token = jwt.encode(
         {"sub": "user"},
-        PyJWK.from_dict(usable).key,
+        PyJWK.from_dict(usable),
         algorithm="HS256",
         headers={"kid": usable["kid"]},
     )
@@ -1165,7 +1165,7 @@ def test_client_skips_unusable_jwk_set_member(unusable: dict[str, Any]) -> None:
 
     assert urlopen_mock.call_count == 1
     assert signing_key.key_id == usable["kid"]
-    assert jwt.decode(token, signing_key.key, algorithms=["HS256"]) == {"sub": "user"}
+    assert jwt.decode(token, signing_key, algorithms=["HS256"]) == {"sub": "user"}
 
 
 @crypto_required
@@ -1181,7 +1181,7 @@ def test_client_key_without_alg_verifies_listed_algorithm(
         public_jwk["alg"] = declared_alg
     token = jwt.encode(
         {"sub": "user"},
-        PyJWK.from_dict(private_jwk).key,
+        jwt.Key.load(PyJWK.from_dict(private_jwk).key, "PS256"),
         algorithm="PS256",
         headers={"kid": public_jwk["kid"]},
     )

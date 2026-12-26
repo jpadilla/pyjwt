@@ -97,12 +97,14 @@ secret, even if some key or certificate loader would accept it.
   with ``[`` and has a ``"kty"`` member.
 
 The check does not look for keys wrapped in, or mixed with, other bytes.
-``str`` and ``bytes`` keys still work, but :class:`jwt.Key` is preferred,
-because it says what the key is (see :ref:`loading-keys-explicitly`). When
-decoding with a ``str`` or ``bytes`` key, give ``algorithms`` a single family,
-so the token's ``alg`` header cannot choose how the key is used. A list that
-mixes HMAC with asymmetric algorithms for such a key is deprecated and will
-raise ``InvalidAlgorithmError`` in PyJWT 3.
+``jwt.Key.load(secret, "HS256")`` makes this check. Passing a ``str`` or
+``bytes`` key to ``jwt.encode()`` or ``jwt.decode()`` is deprecated and will
+raise ``TypeError`` in PyJWT 3: use a :class:`jwt.Key`, which says what the
+key is and binds it to one algorithm (see :ref:`loading-keys-explicitly` and
+:doc:`migrating`). Decoding with such a key and an ``algorithms`` list that
+mixes HMAC with asymmetric algorithms emits
+:class:`~jwt.warnings.InsecureAlgorithmsWarning`, because the token's ``alg``
+header would choose how the key is used.
 
 Specifying an Algorithm
 -----------------------
@@ -113,7 +115,7 @@ raises ``InvalidAlgorithmError``:
 .. code-block:: pycon
 
     >>> import jwt
-    >>> key = jwt.Key.from_secret(
+    >>> key = jwt.Key.load(
     ...     b"a-64-byte-or-longer-shared-secret-for-HS512-signing-and-verifying", "HS512"
     ... )
     >>> encoded = jwt.encode({"some": "payload"}, key, algorithm="HS512")

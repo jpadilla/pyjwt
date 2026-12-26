@@ -1,7 +1,7 @@
 import json
 import zlib
 
-from jwt import PyJWT
+from jwt import Key, PyJWT
 
 
 class CompressedPyJWT(PyJWT):
@@ -17,7 +17,7 @@ class CompressedPyJWT(PyJWT):
 def test_decodes_complete_valid_jwt_with_compressed_payload() -> None:
     # Test case from https://github.com/jpadilla/pyjwt/pull/753/files
     example_payload = {"hello": "world"}
-    example_secret = "secret"
+    example_secret = Key.from_secret("secret", "HS256")
     # payload made with the pako (https://nodeca.github.io/pako/) library in Javascript:
     # Buffer.from(pako.deflateRaw('{"hello": "world"}')).toString('base64')
     example_jwt = (

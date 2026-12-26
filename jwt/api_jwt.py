@@ -105,14 +105,16 @@ class PyJWT:
 
         :param payload: JWT claims, e.g. ``dict(iss=..., aud=..., sub=...)``
         :type payload: dict[str, typing.Any]
-        :param key: a key suitable for the chosen algorithm. A :class:`Key`
-            from :meth:`Key.from_secret` or :meth:`Key.load` is preferred.
-            A raw key still works:
+        :param key: the signing key, a :class:`Key` made with :meth:`Key.load`
+            (for an HMAC secret too) or a :class:`PyJWK`.
 
-            * for **asymmetric algorithms**: PEM-formatted private key, a multiline string
-            * for **symmetric algorithms**: plain string, sufficiently long for security
+            .. note:: Deprecated.
+               Passing any other key, such as a ``str``/``bytes`` secret, PEM
+               or OpenSSH text or a ``cryptography`` key object, emits
+               :class:`~jwt.warnings.RemovedInPyjwt3Warning`. PyJWT 3 raises
+               ``TypeError``. See :doc:`migrating`.
 
-        :type key: str or bytes or PyJWK or Key or :py:class:`jwt.algorithms.AllowedPrivateKeys`
+        :type key: Key or PyJWK
         :param algorithm: algorithm to sign the token with, e.g. ``"ES256"``.
             If ``headers`` includes ``alg``, it will be preferred to this parameter.
             If ``key`` is a :class:`PyJWK` or :class:`Key` object, by default the key algorithm will be used.
@@ -204,8 +206,19 @@ class PyJWT:
 
         :param jwt: the token to be decoded
         :type jwt: str or bytes
-        :param key: the key suitable for the allowed algorithm
-        :type key: str or bytes or PyJWK or Key or :py:class:`jwt.algorithms.AllowedPublicKeys`
+        :param key: the verifying key, a :class:`Key` made with
+            :meth:`Key.load` (for an HMAC secret too) or a :class:`PyJWK`.
+
+            .. note:: Deprecated.
+               Passing any other key, such as a ``str``/``bytes`` secret, PEM
+               or OpenSSH text or a ``cryptography`` key object, emits
+               :class:`~jwt.warnings.RemovedInPyjwt3Warning`, or
+               :class:`~jwt.warnings.InsecureAlgorithmsWarning` for a
+               ``str``/``bytes`` key with ``algorithms`` that mix HMAC and
+               asymmetric algorithms. PyJWT 3 raises ``TypeError``. No key
+               (the default) is still allowed when ``verify_signature`` is
+               off. See :doc:`migrating`.
+        :type key: Key or PyJWK
 
         :param algorithms: allowed algorithms, e.g. ``["ES256"]``
             If ``key`` is a :class:`PyJWK` or :class:`Key` object, allowed algorithms will default to the key algorithm.
@@ -225,6 +238,12 @@ class PyJWT:
                ``key``. Make sure not to mix symmetric and asymmetric
                algorithms that interpret the ``key`` in different ways
                (e.g. HS\\* and RS\\*).
+
+            .. note:: Deprecated.
+               Passing a ``str``, such as ``algorithms="HS256"``, emits
+               :class:`~jwt.warnings.RemovedInPyjwt3Warning`. A ``str`` is
+               matched by substring, so ``"ES256K"`` also allows ``ES256``.
+               PyJWT 3 raises ``TypeError``. Pass a list.
         :type algorithms: typing.Sequence[str] or None
 
         :param jwt.types.Options options: extended decoding and validation options
@@ -335,8 +354,19 @@ class PyJWT:
 
         :param jwt: the token to be decoded
         :type jwt: str or bytes
-        :param key: the key suitable for the allowed algorithm
-        :type key: str or bytes or PyJWK or Key or :py:class:`jwt.algorithms.AllowedPublicKeys`
+        :param key: the verifying key, a :class:`Key` made with
+            :meth:`Key.load` (for an HMAC secret too) or a :class:`PyJWK`.
+
+            .. note:: Deprecated.
+               Passing any other key, such as a ``str``/``bytes`` secret, PEM
+               or OpenSSH text or a ``cryptography`` key object, emits
+               :class:`~jwt.warnings.RemovedInPyjwt3Warning`, or
+               :class:`~jwt.warnings.InsecureAlgorithmsWarning` for a
+               ``str``/``bytes`` key with ``algorithms`` that mix HMAC and
+               asymmetric algorithms. PyJWT 3 raises ``TypeError``. No key
+               (the default) is still allowed when ``verify_signature`` is
+               off. See :doc:`migrating`.
+        :type key: Key or PyJWK
 
         :param algorithms: allowed algorithms, e.g. ``["ES256"]``
             If ``key`` is a :class:`PyJWK` or :class:`Key` object, allowed algorithms will default to the key algorithm.
@@ -356,6 +386,12 @@ class PyJWT:
                ``key``. Make sure not to mix symmetric and asymmetric
                algorithms that interpret the ``key`` in different ways
                (e.g. HS\\* and RS\\*).
+
+            .. note:: Deprecated.
+               Passing a ``str``, such as ``algorithms="HS256"``, emits
+               :class:`~jwt.warnings.RemovedInPyjwt3Warning`. A ``str`` is
+               matched by substring, so ``"ES256K"`` also allows ``ES256``.
+               PyJWT 3 raises ``TypeError``. Pass a list.
         :type algorithms: typing.Sequence[str] or None
 
         :param jwt.types.Options options: extended decoding and validation options

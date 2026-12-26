@@ -32,6 +32,9 @@ from jwt.warnings import RemovedInPyjwt3Warning
 
 from .utils import crypto_required, key_path, utc_timestamp
 
+SECRET = pyjwt.Key.from_secret("secret", "HS256")
+LONG_SECRET = pyjwt.Key.from_secret("a" * 32, "HS256")
+
 
 @pytest.fixture
 def jwt() -> PyJWT:
@@ -49,7 +52,7 @@ class TestJWT:
         self, jwt: PyJWT
     ) -> None:
         options: Options = {"verify_signature": False}
-        token = jwt.encode({"claim": "value"}, "a" * 32, algorithm="HS256")
+        token = jwt.encode({"claim": "value"}, LONG_SECRET, algorithm="HS256")
         original_options = options.copy()
 
         jwt.decode(token, options=options)
@@ -58,13 +61,13 @@ class TestJWT:
 
     def test_reused_options_do_not_disable_claim_verification(self, jwt: PyJWT) -> None:
         options: Options = {"verify_signature": False}
-        token = jwt.encode({"exp": utc_timestamp() - 1}, "a" * 32, algorithm="HS256")
+        token = jwt.encode({"exp": utc_timestamp() - 1}, LONG_SECRET, algorithm="HS256")
 
         jwt.decode(token, options=options)
         options["verify_signature"] = True
 
         with pytest.raises(ExpiredSignatureError):
-            jwt.decode(token, "a" * 32, algorithms=["HS256"], options=options)
+            jwt.decode(token, LONG_SECRET, algorithms=["HS256"], options=options)
 
     def test_decode_complete_preserves_mutable_mapping_input(self, jwt: PyJWT) -> None:
         class MappingWithoutCopy(MutableMapping[str, object]):
@@ -87,7 +90,7 @@ class TestJWT:
                 return len(self._data)
 
         options = MappingWithoutCopy({"verify_signature": False})
-        token = jwt.encode({"claim": "value"}, "a" * 32, algorithm="HS256")
+        token = jwt.encode({"claim": "value"}, LONG_SECRET, algorithm="HS256")
 
         jwt.decode_complete(token, options=options)  # type: ignore[arg-type]
 
@@ -134,7 +137,9 @@ class TestJWT:
             public_data = json.load(keyfile)
         public_jwk = PyJWK(public_data)
         payload = {"hello": "world"}
-        token = jwt.encode(payload, PyJWK(private_jwk).key, algorithm="PS256")
+        token = jwt.encode(
+            payload, pyjwt.Key.load(PyJWK(private_jwk).key, "PS256"), algorithm="PS256"
+        )
 
         assert jwt.decode(token, public_jwk, algorithms=["RS256", "PS256"]) == payload
         assert pyjwt.decode(token, public_jwk, algorithms=["PS256"]) == payload
@@ -156,7 +161,9 @@ class TestJWT:
         del jwk_data["alg"]
         key = PyJWK(jwk_data)
         payload = {"hello": "world"}
-        token = jwt.encode(payload, key.key, algorithm="HS384")
+        token = jwt.encode(
+            payload, pyjwt.Key.from_secret(key.key, "HS384"), algorithm="HS384"
+        )
 
         assert jwt.decode(token, key, algorithms=["HS384"]) == payload
         for alg in ("RS256", "PS256", "ES256", "EdDSA", "none"):
@@ -169,7 +176,7 @@ class TestJWT:
 
     def test_decodes_valid_jwt(self, jwt: PyJWT) -> None:
         example_payload = {"hello": "world"}
-        example_secret = "secret"
+        example_secret = pyjwt.Key.from_secret("secret", "HS256")
         example_jwt = (
             b"eyJhbGciOiAiSFMyNTYiLCAidHlwIjogIkpXVCJ9"
             b".eyJoZWxsbyI6ICJ3b3JsZCJ9"
@@ -181,7 +188,7 @@ class TestJWT:
 
     def test_decodes_complete_valid_jwt(self, jwt: PyJWT) -> None:
         example_payload = {"hello": "world"}
-        example_secret = "secret"
+        example_secret = pyjwt.Key.from_secret("secret", "HS256")
         example_jwt = (
             b"eyJhbGciOiAiSFMyNTYiLCAidHlwIjogIkpXVCJ9"
             b".eyJoZWxsbyI6ICJ3b3JsZCJ9"
@@ -200,7 +207,7 @@ class TestJWT:
 
     def test_load_verify_valid_jwt(self, jwt: PyJWT) -> None:
         example_payload = {"hello": "world"}
-        example_secret = "secret"
+        example_secret = pyjwt.Key.from_secret("secret", "HS256")
         example_jwt = (
             b"eyJhbGciOiAiSFMyNTYiLCAidHlwIjogIkpXVCJ9"
             b".eyJoZWxsbyI6ICJ3b3JsZCJ9"
@@ -219,7 +226,7 @@ class TestJWT:
             "G8gd29ybGQ.SIr03zM64awWRdPrAM_61QWsZchAtgDV"
             "3pphfHPPWkI"
         )
-        example_secret = "secret"
+        example_secret = pyjwt.Key.from_secret("secret", "HS256")
 
         with pytest.raises(DecodeError) as exc:
             jwt.decode(example_jwt, example_secret, algorithms=["HS256"])
@@ -239,7 +246,7 @@ class TestJWT:
         assert isinstance(exc.value.__cause__, RecursionError)
 
     def test_decode_with_non_mapping_payload_throws_exception(self, jwt: PyJWT) -> None:
-        secret = "secret"
+        secret = pyjwt.Key.from_secret("secret", "HS256")
         example_jwt = (
             "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9."
             "MQ."  # == 1
@@ -255,7 +262,7 @@ class TestJWT:
     def test_decode_with_invalid_audience_param_throws_exception(
         self, jwt: PyJWT
     ) -> None:
-        secret = "secret"
+        secret = pyjwt.Key.from_secret("secret", "HS256")
         example_jwt = (
             "eyJhbGciOiAiSFMyNTYiLCAidHlwIjogIkpXVCJ9"
             ".eyJoZWxsbyI6ICJ3b3JsZCJ9"
@@ -274,7 +281,7 @@ class TestJWT:
         assert str(exception) == "audience must be a string, iterable or None"
 
     def test_decode_with_nonlist_aud_claim_throws_exception(self, jwt: PyJWT) -> None:
-        secret = "secret"
+        secret = pyjwt.Key.from_secret("secret", "HS256")
         example_jwt = (
             "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9"
             ".eyJoZWxsbyI6IndvcmxkIiwiYXVkIjoxfQ"  # aud = 1
@@ -295,7 +302,7 @@ class TestJWT:
     def test_decode_with_invalid_aud_list_member_throws_exception(
         self, jwt: PyJWT
     ) -> None:
-        secret = "secret"
+        secret = pyjwt.Key.from_secret("secret", "HS256")
         example_jwt = (
             "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9"
             ".eyJoZWxsbyI6IndvcmxkIiwiYXVkIjpbMV19"
@@ -319,7 +326,7 @@ class TestJWT:
         for t in types:
             pytest.raises(
                 TypeError,
-                lambda t=t: jwt.encode(t, "secret", algorithm="HS256"),
+                lambda t=t: jwt.encode(t, SECRET, algorithm="HS256"),
             )
 
     def test_encode_with_non_str_iss(self, jwt: PyJWT) -> None:
@@ -329,7 +336,7 @@ class TestJWT:
                 {
                     "iss": 123,
                 },
-                key="secret",
+                key=SECRET,
             )
 
     def test_encode_with_typ(self, jwt: PyJWT) -> None:
@@ -349,7 +356,7 @@ class TestJWT:
             },
         }
         token = jwt.encode(
-            payload, "secret", algorithm="HS256", headers={"typ": "secevent+jwt"}
+            payload, SECRET, algorithm="HS256", headers={"typ": "secevent+jwt"}
         )
         header = token[0 : token.index(".")].encode()
         header = base64url_decode(header)
@@ -367,7 +374,7 @@ class TestJWT:
         )
 
         with pytest.raises(DecodeError) as exc:
-            jwt.decode(example_jwt, "secret", algorithms=["HS256"])
+            jwt.decode(example_jwt, SECRET, algorithms=["HS256"])
 
         assert "exp" in str(exc.value)
 
@@ -380,13 +387,13 @@ class TestJWT:
         )
 
         with pytest.raises(InvalidIssuedAtError):
-            jwt.decode(example_jwt, "secret", algorithms=["HS256"])
+            jwt.decode(example_jwt, SECRET, algorithms=["HS256"])
 
     def test_decode_raises_exception_if_iat_is_greater_than_now(
         self, jwt: PyJWT, payload: dict[str, object]
     ) -> None:
         payload["iat"] = utc_timestamp() + 10
-        secret = "secret"
+        secret = pyjwt.Key.from_secret("secret", "HS256")
         jwt_message = jwt.encode(payload, secret)
 
         with pytest.raises(ImmatureSignatureError):
@@ -396,7 +403,7 @@ class TestJWT:
         self, jwt: PyJWT, payload: dict[str, object]
     ) -> None:
         payload["iat"] = "1638202770"
-        secret = "secret"
+        secret = pyjwt.Key.from_secret("secret", "HS256")
         jwt_message = jwt.encode(payload, secret)
         data = jwt.decode(jwt_message, secret, algorithms=["HS256"])
         assert data["iat"] == "1638202770"
@@ -410,7 +417,7 @@ class TestJWT:
         )
 
         with pytest.raises(DecodeError):
-            jwt.decode(example_jwt, "secret", algorithms=["HS256"])
+            jwt.decode(example_jwt, SECRET, algorithms=["HS256"])
 
     @pytest.mark.parametrize("claim", ["exp", "nbf", "iat"])
     @pytest.mark.parametrize("value", [[1], {"a": 1}, None, float("inf")])
@@ -419,7 +426,7 @@ class TestJWT:
     ) -> None:
         # A structured/None exp/nbf/iat must raise a PyJWTError subclass, not
         # leak the runtime errors int() raises for unconvertible JSON values.
-        secret = "secret"
+        secret = pyjwt.Key.from_secret("secret", "HS256")
         jwt_message = jwt.encode({claim: value}, secret)
 
         expected = InvalidIssuedAtError if claim == "iat" else DecodeError
@@ -434,11 +441,11 @@ class TestJWT:
             "eyJhdWQiOm51bGx9."
             "-Peqc-pTugGvrc5C8Bnl0-X1V_5fv-aVb_7y7nGBVvQ"
         )
-        decoded = jwt.decode(example_jwt, "secret", algorithms=["HS256"])
+        decoded = jwt.decode(example_jwt, SECRET, algorithms=["HS256"])
         assert decoded["aud"] is None
 
     def test_encode_datetime(self, jwt: PyJWT) -> None:
-        secret = "secret"
+        secret = pyjwt.Key.from_secret("secret", "HS256")
         current_datetime = datetime.now(tz=timezone.utc)
         payload = {
             "exp": current_datetime,
@@ -477,7 +484,7 @@ class TestJWT:
     ) -> None:
         example_payload = {"hello": "world"}
         with open(key_path("testkey_ec.pub")) as fp:
-            example_pubkey = fp.read()
+            example_pubkey = pyjwt.Key.load(fp.read(), "ES256")
         example_jwt = (
             b"eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCJ9."
             b"eyJoZWxsbyI6IndvcmxkIn0.TORyNQab_MoXM7DvNKaTwbrJr4UY"
@@ -500,7 +507,7 @@ class TestJWT:
         with open(key_path("testkey_ec.priv")) as private_key_file:
             private_key = private_key_file.read()
         with open(key_path("testkey_ec.pub")) as public_key_file:
-            public_key = public_key_file.read()
+            public_key = pyjwt.Key.load(public_key_file.read(), "ES256")
 
         header_segment = base64.urlsafe_b64encode(
             json.dumps(header, separators=(",", ":"), sort_keys=True).encode()
@@ -548,7 +555,7 @@ class TestJWT:
     def test_decodes_valid_rs384_jwt(self, jwt: PyJWT) -> None:
         example_payload = {"hello": "world"}
         with open(key_path("testkey_rsa.pub")) as fp:
-            example_pubkey = fp.read()
+            example_pubkey = pyjwt.Key.load(fp.read(), "RS384")
         example_jwt = (
             b"eyJhbGciOiJSUzM4NCIsInR5cCI6IkpXVCJ9"
             b".eyJoZWxsbyI6IndvcmxkIn0"
@@ -569,7 +576,7 @@ class TestJWT:
         self, jwt: PyJWT, payload: dict[str, object]
     ) -> None:
         payload["exp"] = utc_timestamp() - 1
-        secret = "secret"
+        secret = pyjwt.Key.from_secret("secret", "HS256")
         jwt_message = jwt.encode(payload, secret)
 
         with pytest.raises(ExpiredSignatureError):
@@ -579,7 +586,7 @@ class TestJWT:
         self, jwt: PyJWT, payload: dict[str, object]
     ) -> None:
         payload["nbf"] = utc_timestamp() + 10
-        secret = "secret"
+        secret = pyjwt.Key.from_secret("secret", "HS256")
         jwt_message = jwt.encode(payload, secret)
 
         with pytest.raises(ImmatureSignatureError):
@@ -589,7 +596,7 @@ class TestJWT:
         self, jwt: PyJWT, payload: dict[str, object]
     ) -> None:
         payload["exp"] = time.time() - 1
-        secret = "secret"
+        secret = pyjwt.Key.from_secret("secret", "HS256")
         jwt_message = jwt.encode(payload, secret)
 
         jwt.decode(
@@ -603,7 +610,7 @@ class TestJWT:
         self, jwt: PyJWT, payload: dict[str, object]
     ) -> None:
         payload["nbf"] = time.time() + 10
-        secret = "secret"
+        secret = pyjwt.Key.from_secret("secret", "HS256")
         jwt_message = jwt.encode(payload, secret)
 
         jwt.decode(
@@ -617,7 +624,7 @@ class TestJWT:
         self, jwt: PyJWT, payload: dict[str, object]
     ) -> None:
         payload["exp"] = utc_timestamp() - 2
-        secret = "secret"
+        secret = pyjwt.Key.from_secret("secret", "HS256")
         jwt_message = jwt.encode(payload, secret)
 
         # With 5 seconds leeway, should be ok
@@ -636,7 +643,7 @@ class TestJWT:
         self, jwt: PyJWT, payload: dict[str, object]
     ) -> None:
         payload["nbf"] = utc_timestamp() + 10
-        secret = "secret"
+        secret = pyjwt.Key.from_secret("secret", "HS256")
         jwt_message = jwt.encode(payload, secret)
 
         # With 13 seconds leeway, should be ok
@@ -647,56 +654,56 @@ class TestJWT:
 
     def test_check_audience_when_valid(self, jwt: PyJWT) -> None:
         payload = {"some": "payload", "aud": "urn:me"}
-        token = jwt.encode(payload, "secret")
-        jwt.decode(token, "secret", audience="urn:me", algorithms=["HS256"])
+        token = jwt.encode(payload, SECRET)
+        jwt.decode(token, SECRET, audience="urn:me", algorithms=["HS256"])
 
     def test_check_audience_list_when_valid(self, jwt: PyJWT) -> None:
         payload = {"some": "payload", "aud": "urn:me"}
-        token = jwt.encode(payload, "secret")
+        token = jwt.encode(payload, SECRET)
         jwt.decode(
             token,
-            "secret",
+            SECRET,
             audience=["urn:you", "urn:me"],
             algorithms=["HS256"],
         )
 
     def test_check_audience_none_specified(self, jwt: PyJWT) -> None:
         payload = {"some": "payload", "aud": "urn:me"}
-        token = jwt.encode(payload, "secret")
+        token = jwt.encode(payload, SECRET)
         with pytest.raises(InvalidAudienceError):
-            jwt.decode(token, "secret", algorithms=["HS256"])
+            jwt.decode(token, SECRET, algorithms=["HS256"])
 
     def test_raise_exception_invalid_audience_list(self, jwt: PyJWT) -> None:
         payload = {"some": "payload", "aud": "urn:me"}
-        token = jwt.encode(payload, "secret")
+        token = jwt.encode(payload, SECRET)
         with pytest.raises(InvalidAudienceError):
             jwt.decode(
                 token,
-                "secret",
+                SECRET,
                 audience=["urn:you", "urn:him"],
                 algorithms=["HS256"],
             )
 
     def test_check_audience_in_array_when_valid(self, jwt: PyJWT) -> None:
         payload = {"some": "payload", "aud": ["urn:me", "urn:someone-else"]}
-        token = jwt.encode(payload, "secret")
-        jwt.decode(token, "secret", audience="urn:me", algorithms=["HS256"])
+        token = jwt.encode(payload, SECRET)
+        jwt.decode(token, SECRET, audience="urn:me", algorithms=["HS256"])
 
     def test_raise_exception_invalid_audience(self, jwt: PyJWT) -> None:
         payload = {"some": "payload", "aud": "urn:someone-else"}
 
-        token = jwt.encode(payload, "secret")
+        token = jwt.encode(payload, SECRET)
 
         with pytest.raises(InvalidAudienceError):
-            jwt.decode(token, "secret", audience="urn-me", algorithms=["HS256"])
+            jwt.decode(token, SECRET, audience="urn-me", algorithms=["HS256"])
 
     def test_raise_exception_audience_as_bytes(self, jwt: PyJWT) -> None:
         payload = {"some": "payload", "aud": ["urn:me", "urn:someone-else"]}
-        token = jwt.encode(payload, "secret")
+        token = jwt.encode(payload, SECRET)
         with pytest.raises(InvalidAudienceError):
             jwt.decode(
                 token,
-                "secret",
+                SECRET,
                 audience=b"urn:me",  # type: ignore[arg-type]
                 algorithms=["HS256"],
             )
@@ -707,20 +714,20 @@ class TestJWT:
             "aud": ["urn:someone", "urn:someone-else"],
         }
 
-        token = jwt.encode(payload, "secret")
+        token = jwt.encode(payload, SECRET)
 
         with pytest.raises(InvalidAudienceError):
-            jwt.decode(token, "secret", audience="urn:me", algorithms=["HS256"])
+            jwt.decode(token, SECRET, audience="urn:me", algorithms=["HS256"])
 
     def test_raise_exception_token_without_issuer(self, jwt: PyJWT) -> None:
         issuer = "urn:wrong"
 
         payload = {"some": "payload"}
 
-        token = jwt.encode(payload, "secret")
+        token = jwt.encode(payload, SECRET)
 
         with pytest.raises(MissingRequiredClaimError) as exc:
-            jwt.decode(token, "secret", issuer=issuer, algorithms=["HS256"])
+            jwt.decode(token, SECRET, issuer=issuer, algorithms=["HS256"])
 
         assert exc.value.claim == "iss"
 
@@ -729,17 +736,17 @@ class TestJWT:
 
         payload = {"iss": "urn:"}
 
-        token = jwt.encode(payload, "secret")
+        token = jwt.encode(payload, SECRET)
 
         with pytest.raises(InvalidIssuerError):
-            jwt.decode(token, "secret", issuer=issuer, algorithms=["HS256"])
+            jwt.decode(token, SECRET, issuer=issuer, algorithms=["HS256"])
 
     def test_raise_exception_token_without_audience(self, jwt: PyJWT) -> None:
         payload = {"some": "payload"}
-        token = jwt.encode(payload, "secret")
+        token = jwt.encode(payload, SECRET)
 
         with pytest.raises(MissingRequiredClaimError) as exc:
-            jwt.decode(token, "secret", audience="urn:me", algorithms=["HS256"])
+            jwt.decode(token, SECRET, audience="urn:me", algorithms=["HS256"])
 
         assert exc.value.claim == "aud"
 
@@ -747,51 +754,51 @@ class TestJWT:
         self, jwt: PyJWT
     ) -> None:
         payload = {"some": "payload", "aud": None}
-        token = jwt.encode(payload, "secret")
+        token = jwt.encode(payload, SECRET)
 
         with pytest.raises(MissingRequiredClaimError) as exc:
-            jwt.decode(token, "secret", audience="urn:me", algorithms=["HS256"])
+            jwt.decode(token, SECRET, audience="urn:me", algorithms=["HS256"])
 
         assert exc.value.claim == "aud"
 
     def test_check_issuer_when_valid(self, jwt: PyJWT) -> None:
         issuer = "urn:foo"
         payload = {"some": "payload", "iss": "urn:foo"}
-        token = jwt.encode(payload, "secret")
-        jwt.decode(token, "secret", issuer=issuer, algorithms=["HS256"])
+        token = jwt.encode(payload, SECRET)
+        jwt.decode(token, SECRET, issuer=issuer, algorithms=["HS256"])
 
     def test_check_issuer_list_when_valid(self, jwt: PyJWT) -> None:
         issuer = ["urn:foo", "urn:bar"]
         payload = {"some": "payload", "iss": "urn:foo"}
-        token = jwt.encode(payload, "secret")
-        jwt.decode(token, "secret", issuer=issuer, algorithms=["HS256"])
+        token = jwt.encode(payload, SECRET)
+        jwt.decode(token, SECRET, issuer=issuer, algorithms=["HS256"])
 
     def test_raise_exception_invalid_issuer(self, jwt: PyJWT) -> None:
         issuer = "urn:wrong"
 
         payload = {"some": "payload", "iss": "urn:foo"}
 
-        token = jwt.encode(payload, "secret")
+        token = jwt.encode(payload, SECRET)
 
         with pytest.raises(InvalidIssuerError):
-            jwt.decode(token, "secret", issuer=issuer, algorithms=["HS256"])
+            jwt.decode(token, SECRET, issuer=issuer, algorithms=["HS256"])
 
     def test_raise_exception_invalid_issuer_list(self, jwt: PyJWT) -> None:
         issuer = ["urn:wrong", "urn:bar", "urn:baz"]
 
         payload = {"some": "payload", "iss": "urn:foo"}
 
-        token = jwt.encode(payload, "secret")
+        token = jwt.encode(payload, SECRET)
 
         with pytest.raises(InvalidIssuerError):
-            jwt.decode(token, "secret", issuer=issuer, algorithms=["HS256"])
+            jwt.decode(token, SECRET, issuer=issuer, algorithms=["HS256"])
 
     def test_skip_check_audience(self, jwt: PyJWT) -> None:
         payload = {"some": "payload", "aud": "urn:me"}
-        token = jwt.encode(payload, "secret")
+        token = jwt.encode(payload, SECRET)
         jwt.decode(
             token,
-            "secret",
+            SECRET,
             options={"verify_aud": False},
             algorithms=["HS256"],
         )
@@ -801,10 +808,10 @@ class TestJWT:
             "some": "payload",
             "exp": datetime.now(tz=timezone.utc) - timedelta(days=1),
         }
-        token = jwt.encode(payload, "secret")
+        token = jwt.encode(payload, SECRET)
         jwt.decode(
             token,
-            "secret",
+            SECRET,
             options={"verify_exp": False},
             algorithms=["HS256"],
         )
@@ -816,12 +823,12 @@ class TestJWT:
             "some": "payload",
             # exp not present
         }
-        token = jwt.encode(payload, "secret")
+        token = jwt.encode(payload, SECRET)
 
         with pytest.raises(MissingRequiredClaimError) as exc:
             jwt.decode(
                 token,
-                "secret",
+                SECRET,
                 options={"require": ["exp"]},
                 algorithms=["HS256"],
             )
@@ -835,12 +842,12 @@ class TestJWT:
             "some": "payload",
             # iat not present
         }
-        token = jwt.encode(payload, "secret")
+        token = jwt.encode(payload, SECRET)
 
         with pytest.raises(MissingRequiredClaimError) as exc:
             jwt.decode(
                 token,
-                "secret",
+                SECRET,
                 options={"require": ["iat"]},
                 algorithms=["HS256"],
             )
@@ -854,12 +861,12 @@ class TestJWT:
             "some": "payload",
             # nbf not present
         }
-        token = jwt.encode(payload, "secret")
+        token = jwt.encode(payload, SECRET)
 
         with pytest.raises(MissingRequiredClaimError) as exc:
             jwt.decode(
                 token,
-                "secret",
+                SECRET,
                 options={"require": ["nbf"]},
                 algorithms=["HS256"],
             )
@@ -874,7 +881,7 @@ class TestJWT:
         )
         jwt.decode(
             token,
-            "secret",
+            SECRET,
             options={"verify_signature": False},
             algorithms=["HS256"],
         )
@@ -884,10 +891,10 @@ class TestJWT:
             "some": "payload",
             "iat": datetime.now(tz=timezone.utc) + timedelta(days=1),
         }
-        token = jwt.encode(payload, "secret")
+        token = jwt.encode(payload, SECRET)
         jwt.decode(
             token,
-            "secret",
+            SECRET,
             options={"verify_iat": False},
             algorithms=["HS256"],
         )
@@ -897,10 +904,10 @@ class TestJWT:
             "some": "payload",
             "nbf": datetime.now(tz=timezone.utc) + timedelta(days=1),
         }
-        token = jwt.encode(payload, "secret")
+        token = jwt.encode(payload, SECRET)
         jwt.decode(
             token,
-            "secret",
+            SECRET,
             options={"verify_nbf": False},
             algorithms=["HS256"],
         )
@@ -914,10 +921,10 @@ class TestJWT:
         data = {"some_decimal": Decimal("2.2")}
 
         with pytest.raises(TypeError):
-            jwt.encode(data, "secret", algorithm="HS256")
+            jwt.encode(data, SECRET, algorithm="HS256")
 
-        token = jwt.encode(data, "secret", json_encoder=CustomJSONEncoder)
-        payload = jwt.decode(token, "secret", algorithms=["HS256"])
+        token = jwt.encode(data, SECRET, json_encoder=CustomJSONEncoder)
+        payload = jwt.decode(token, SECRET, algorithms=["HS256"])
 
         assert payload == {"some_decimal": "it worked"}
 
@@ -925,7 +932,7 @@ class TestJWT:
         self, jwt: PyJWT, payload: dict[str, object]
     ) -> None:
         payload["exp"] = utc_timestamp() - 1
-        secret = "secret"
+        secret = pyjwt.Key.from_secret("secret", "HS256")
         jwt_message = jwt.encode(payload, secret)
 
         jwt.decode(
@@ -947,7 +954,7 @@ class TestJWT:
         self, jwt: PyJWT, payload: dict[str, object]
     ) -> None:
         payload["exp"] = utc_timestamp() - 1
-        secret = "secret"
+        secret = pyjwt.Key.from_secret("secret", "HS256")
         jwt_message = jwt.encode(payload, secret)
 
         jwt.decode(
@@ -965,9 +972,9 @@ class TestJWT:
         self, jwt: PyJWT, payload: dict[str, object]
     ) -> None:
         secret = "secret"
-        jwt_message = jwt.encode(payload, secret)
+        jwt_message = jwt.encode(payload, SECRET)
 
-        with pytest.raises(DecodeError) as exc:
+        with pytest.raises(DecodeError) as exc, pytest.warns(RemovedInPyjwt3Warning):
             jwt.decode(jwt_message, secret)
 
         assert (
@@ -978,7 +985,7 @@ class TestJWT:
     def test_decode_no_algorithms_verify_signature_false(
         self, jwt: PyJWT, payload: dict[str, object]
     ) -> None:
-        secret = "secret"
+        secret = pyjwt.Key.from_secret("secret", "HS256")
         jwt_message = jwt.encode(payload, secret)
 
         jwt.decode(jwt_message, secret, options={"verify_signature": False})
@@ -986,7 +993,7 @@ class TestJWT:
     def test_decode_legacy_verify_warning(
         self, jwt: PyJWT, payload: dict[str, object]
     ) -> None:
-        secret = "secret"
+        secret = pyjwt.Key.from_secret("secret", "HS256")
         jwt_message = jwt.encode(payload, secret)
 
         with pytest.deprecated_call():
@@ -1006,7 +1013,7 @@ class TestJWT:
     ) -> None:
         options: Options = {"verify_signature": True}
         orig_options = options.copy()
-        secret = "secret"
+        secret = pyjwt.Key.from_secret("secret", "HS256")
         jwt_message = jwt.encode(payload, secret)
         jwt.decode(
             jwt_message,
@@ -1019,7 +1026,7 @@ class TestJWT:
     def test_decode_warns_on_unsupported_kwarg(
         self, jwt: PyJWT, payload: dict[str, object]
     ) -> None:
-        secret = "secret"
+        secret = pyjwt.Key.from_secret("secret", "HS256")
         jwt_message = jwt.encode(payload, secret)
 
         with pytest.warns(RemovedInPyjwt3Warning) as record:
@@ -1033,7 +1040,7 @@ class TestJWT:
     def test_decode_complete_warns_on_unsupported_kwarg(
         self, jwt: PyJWT, payload: dict[str, object]
     ) -> None:
-        secret = "secret"
+        secret = pyjwt.Key.from_secret("secret", "HS256")
         jwt_message = jwt.encode(payload, secret)
 
         with pytest.warns(RemovedInPyjwt3Warning) as record:
@@ -1047,7 +1054,7 @@ class TestJWT:
     def test_decode_strict_aud_forbids_list_audience(
         self, jwt: PyJWT, payload: dict[str, object]
     ) -> None:
-        secret = "secret"
+        secret = pyjwt.Key.from_secret("secret", "HS256")
         payload["aud"] = "urn:foo"
         jwt_message = jwt.encode(payload, secret)
 
@@ -1073,7 +1080,7 @@ class TestJWT:
     def test_decode_strict_aud_forbids_list_claim(
         self, jwt: PyJWT, payload: dict[str, object]
     ) -> None:
-        secret = "secret"
+        secret = pyjwt.Key.from_secret("secret", "HS256")
         payload["aud"] = ["urn:foo", "urn:bar"]
         jwt_message = jwt.encode(payload, secret)
 
@@ -1101,7 +1108,7 @@ class TestJWT:
     def test_decode_strict_aud_does_not_match(
         self, jwt: PyJWT, payload: dict[str, object]
     ) -> None:
-        secret = "secret"
+        secret = pyjwt.Key.from_secret("secret", "HS256")
         payload["aud"] = "urn:foo"
         jwt_message = jwt.encode(payload, secret)
 
@@ -1117,7 +1124,7 @@ class TestJWT:
             )
 
     def test_decode_strict_ok(self, jwt: PyJWT, payload: dict[str, object]) -> None:
-        secret = "secret"
+        secret = pyjwt.Key.from_secret("secret", "HS256")
         payload["aud"] = "urn:foo"
         jwt_message = jwt.encode(payload, secret)
 
@@ -1135,14 +1142,14 @@ class TestJWT:
         payload = {
             "sub": "user123",
         }
-        secret = "your-256-bit-secret"
+        secret = pyjwt.Key.from_secret("your-256-bit-secret", "HS256")
         token = jwt.encode(payload, secret, algorithm="HS256")
         decoded = jwt.decode(token, secret, algorithms=["HS256"])
 
         assert decoded["sub"] == "user123"
 
     def test_decode_without_and_not_required_sub_claim(self, jwt: PyJWT) -> None:
-        secret = "your-256-bit-secret"
+        secret = pyjwt.Key.from_secret("your-256-bit-secret", "HS256")
         token = jwt.encode({}, secret, algorithm="HS256")
 
         decoded = jwt.decode(token, secret, algorithms=["HS256"])
@@ -1150,7 +1157,7 @@ class TestJWT:
         assert "sub" not in decoded
 
     def test_decode_missing_sub_but_required_claim(self, jwt: PyJWT) -> None:
-        secret = "your-256-bit-secret"
+        secret = pyjwt.Key.from_secret("your-256-bit-secret", "HS256")
         token = jwt.encode({}, secret, algorithm="HS256")
 
         with pytest.raises(MissingRequiredClaimError):
@@ -1162,7 +1169,7 @@ class TestJWT:
         payload = {
             "sub": 1224344,
         }
-        secret = "your-256-bit-secret"
+        secret = pyjwt.Key.from_secret("your-256-bit-secret", "HS256")
         token = jwt.encode(payload, secret, algorithm="HS256")
 
         with pytest.raises(InvalidSubjectError):
@@ -1172,7 +1179,7 @@ class TestJWT:
         payload = {
             "sub": "user123",
         }
-        secret = "your-256-bit-secret"
+        secret = pyjwt.Key.from_secret("your-256-bit-secret", "HS256")
         token = jwt.encode(payload, secret, algorithm="HS256")
 
         decoded = jwt.decode(token, secret, algorithms=["HS256"], subject="user123")
@@ -1183,7 +1190,7 @@ class TestJWT:
         payload = {
             "sub": "user123",
         }
-        secret = "your-256-bit-secret"
+        secret = pyjwt.Key.from_secret("your-256-bit-secret", "HS256")
         token = jwt.encode(payload, secret, algorithm="HS256")
 
         with pytest.raises(InvalidSubjectError) as exc_info:
@@ -1195,7 +1202,7 @@ class TestJWT:
         payload = {
             "sub": "user789",
         }
-        secret = "your-256-bit-secret"
+        secret = pyjwt.Key.from_secret("your-256-bit-secret", "HS256")
         token = jwt.encode(payload, secret, algorithm="HS256")
 
         decoded = jwt.decode(token, secret, algorithms=["HS256"], subject=None)
@@ -1207,7 +1214,7 @@ class TestJWT:
         payload = {
             "jti": "unique-id-456",
         }
-        secret = "your-256-bit-secret"
+        secret = pyjwt.Key.from_secret("your-256-bit-secret", "HS256")
         token = jwt.encode(payload, secret, algorithm="HS256")
         decoded = jwt.decode(token, secret, algorithms=["HS256"])
 
@@ -1215,7 +1222,7 @@ class TestJWT:
 
     def test_decode_missing_jti_when_required_claim(self, jwt: PyJWT) -> None:
         payload = {"name": "Bob", "admin": False}
-        secret = "your-256-bit-secret"
+        secret = pyjwt.Key.from_secret("your-256-bit-secret", "HS256")
         token = jwt.encode(payload, secret, algorithm="HS256")
 
         with pytest.raises(MissingRequiredClaimError) as exc_info:
@@ -1226,7 +1233,7 @@ class TestJWT:
         assert "jti" in str(exc_info.value)
 
     def test_decode_missing_jti_claim(self, jwt: PyJWT) -> None:
-        secret = "your-256-bit-secret"
+        secret = pyjwt.Key.from_secret("your-256-bit-secret", "HS256")
         token = jwt.encode({}, secret, algorithm="HS256")
 
         decoded = jwt.decode(token, secret, algorithms=["HS256"])
@@ -1238,7 +1245,7 @@ class TestJWT:
         payload = {
             "jti": special_jti,
         }
-        secret = "your-256-bit-secret"
+        secret = pyjwt.Key.from_secret("your-256-bit-secret", "HS256")
         token = jwt.encode(payload, secret, algorithm="HS256")
 
         with pytest.raises(InvalidJTIError):
@@ -1283,7 +1290,7 @@ class TestJWT:
         """RFC 7515 §4.1.11: tokens with unsupported critical extensions MUST be rejected."""
         from jwt.exceptions import InvalidTokenError
 
-        secret = "secret"
+        secret = pyjwt.Key.from_secret("secret", "HS256")
         payload = {"sub": "attacker", "role": "admin"}
         token = jwt.encode(
             payload,

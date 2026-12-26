@@ -10,9 +10,10 @@ This project adheres to `Semantic Versioning <https://semver.org/>`__.
 Added
 ~~~~~
 
-- ``jwt.Key``, a prepared key bound to one algorithm, with
-  ``Key.from_secret()`` for an HMAC secret used as given and ``Key.load()``
-  for PEM, OpenSSH or ``cryptography`` keys. ``jwt.encode`` and
+- ``jwt.Key``, a prepared key bound to one algorithm, with ``Key.load()``
+  for HMAC secrets and PEM, OpenSSH or ``cryptography`` keys, and
+  ``Key.from_secret()`` to use an HMAC secret exactly as given, skipping the
+  check ``Key.load()`` makes for a secret that looks like a key. ``jwt.encode`` and
   ``jwt.decode`` accept it as the ``key``, sign and verify only with its
   algorithm, and do not need ``algorithms`` for it. By default both use the
   algorithms of ``jwt.encode`` and ``jwt.decode``, including any added with
@@ -25,23 +26,38 @@ Added
 Deprecated
 ~~~~~~~~~~
 
-- Decoding with a ``str``/``bytes`` key and an ``algorithms`` list that
-  mixes HMAC and asymmetric algorithms emits the new
-  ``InsecureAlgorithmsWarning``, a ``UserWarning`` shown by default.
-  PyJWT 3 will raise ``InvalidAlgorithmError`` instead. Use
-  ``jwt.Key.from_secret()`` or ``jwt.Key.load()``, or a single algorithm
-  family. ``HMACAlgorithm`` subclasses count as HMAC, and any algorithm
-  with ``is_asymmetric = True`` counts as asymmetric. Only algorithms
-  registered on the instance count, so without ``cryptography`` nothing
-  warns. An ``algorithms`` object without its own membership test, such
-  as a generator, is not checked.
+- Passing ``encode`` or ``decode`` a key that is not a ``jwt.Key`` or a
+  ``PyJWK`` emits ``RemovedInPyjwt3Warning``. That covers ``str``/``bytes``
+  secrets, PEM and OpenSSH text, and ``cryptography`` key objects. PyJWT 3
+  will raise ``TypeError``. Load keys with ``jwt.Key.load()`` instead, or
+  with ``jwt.Key.from_secret()`` for an HMAC secret that ``load()`` refuses. Passing no key (``None``, ``""`` or ``b""``),
+  as when decoding without verification or encoding with ``alg`` ``none``,
+  does not emit it. The new "Migrating to PyJWT 3" docs page lists every
+  change.
+- Passing ``algorithms`` as a ``str``, such as ``algorithms="HS256"``, to
+  ``decode``, ``decode_complete`` or ``PyJWS()`` emits
+  ``RemovedInPyjwt3Warning``. In ``decode`` a ``str`` is matched by
+  substring, so ``"ES256K"`` also allows ``ES256``; ``PyJWS()`` splits it
+  into characters, which disables every algorithm. PyJWT 3 will raise
+  ``TypeError``. Pass a list instead.
+- Decoding with signature verification, a ``str``/``bytes`` key and an
+  ``algorithms`` list that mixes HMAC and asymmetric algorithms emits the
+  new ``InsecureAlgorithmsWarning``, a ``UserWarning`` shown by default,
+  instead of the raw-key ``RemovedInPyjwt3Warning``.
+  PyJWT 3 will raise ``TypeError``, as for every raw key. Use
+  ``jwt.Key.load()``. ``HMACAlgorithm``
+  subclasses count as HMAC, and any algorithm with ``is_asymmetric = True``
+  counts as asymmetric. Only algorithms registered on the instance count,
+  so without ``cryptography`` only the raw-key warning is emitted. An
+  ``algorithms`` object without its own membership test, such as a
+  generator, is not checked.
 - Registering an ``Algorithm`` that does not set ``is_asymmetric`` to
   ``True`` or ``False`` emits ``RemovedInPyjwt3Warning``. PyJWT 3 will
   raise ``TypeError`` instead.
 - Passing ``algorithms`` that is not a collection, such as a generator,
   an iterator or an object with only ``__contains__``, emits
   ``RemovedInPyjwt3Warning``. PyJWT 3 will raise ``TypeError`` instead.
-  Lists, tuples, sets, strings and other collections are unaffected.
+  Lists, tuples, sets and other collections are unaffected.
 
 Fixed
 ~~~~~
@@ -153,9 +169,8 @@ Changed
   in `#1211 <https://github.com/jpadilla/pyjwt/pull/1211>`__.
 - Add a conformance test suite built from the RFC 7515, RFC 7517, RFC 7520
   and RFC 8037 examples and the Wycheproof JWS and JWK test vectors.
-- Docs: Examples load keys with ``jwt.Key.from_secret()`` or
-  ``jwt.Key.load()``, and leave out ``algorithm`` and ``algorithms`` where
-  the key sets them. ``str`` and ``bytes`` keys still work. The
+- Docs: Examples load keys with ``jwt.Key.load()``, and leave out
+  ``algorithm`` and ``algorithms`` where the key sets them. The
   passphrase-protected RSA key example now loads, and the certificate FAQ
   no longer calls a ``private_key()`` method that certificates don't have.
 

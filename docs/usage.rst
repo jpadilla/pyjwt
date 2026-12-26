@@ -7,7 +7,7 @@ Encoding & Decoding Tokens with HS256
 .. code-block:: pycon
 
     >>> import jwt
-    >>> key = jwt.Key.from_secret(b"a-32-byte-or-longer-shared-secret", "HS256")
+    >>> key = jwt.Key.load(b"a-32-byte-or-longer-shared-secret", "HS256")
     >>> encoded = jwt.encode({"some": "payload"}, key)
     >>> jwt.decode(encoded, key)
     {'some': 'payload'}
@@ -125,25 +125,31 @@ that is prepared once and bound to one algorithm. Encoding signs with that
 algorithm, and decoding accepts only tokens whose ``alg`` names it, so
 ``algorithms`` can be left out.
 
-A ``str`` or ``bytes`` key, or a ``cryptography`` key object, still works as
-the ``key`` of ``jwt.encode()`` and ``jwt.decode()``, but a ``Key`` is
-preferred, and the examples on this page use one.
+Passing a ``str`` or ``bytes`` key, or a ``cryptography`` key object,
+directly as the ``key`` of ``jwt.encode()`` and ``jwt.decode()`` is
+deprecated. It emits :class:`~jwt.warnings.RemovedInPyjwt3Warning`, and
+PyJWT 3 raises ``TypeError``. See :doc:`migrating`.
 
-Use :meth:`jwt.Key.from_secret` for an HMAC secret. The bytes are used as
-given, with no format detection:
+Use :meth:`jwt.Key.load` for an HMAC secret. Like a raw ``str`` or ``bytes``
+key today, it refuses a secret that looks like a PEM, OpenSSH, DER or JWK key,
+which is usually a public key passed by mistake:
 
 .. code-block:: pycon
 
     >>> import jwt
-    >>> key = jwt.Key.from_secret(b"a-32-byte-or-longer-shared-secret", "HS256")
+    >>> key = jwt.Key.load(b"a-32-byte-or-longer-shared-secret", "HS256")
     >>> key
     <Key algorithm='HS256'>
     >>> encoded = jwt.encode({"some": "payload"}, key)
     >>> jwt.decode(encoded, key)
     {'some': 'payload'}
 
-Use :meth:`jwt.Key.load` for anything else. It takes PEM or OpenSSH text, or
-a ``cryptography`` key object, and checks it against the algorithm:
+If your secret really does look like a key, use :meth:`jwt.Key.from_secret`
+instead. It uses the secret exactly as given, with no check, and only accepts
+HMAC algorithms.
+
+Use :meth:`jwt.Key.load` for every other key too. It takes PEM or OpenSSH
+text, or a ``cryptography`` key object, and checks it against the algorithm:
 
 .. code-block:: pycon
 
@@ -163,7 +169,7 @@ an ``algorithm`` other than the key's raises ``InvalidAlgorithmError``:
 .. code-block:: pycon
 
     >>> hs256_token = jwt.encode(
-    ...     {"some": "payload"}, jwt.Key.from_secret(b"a-32-byte-or-longer-shared-secret")
+    ...     {"some": "payload"}, jwt.Key.load(b"a-32-byte-or-longer-shared-secret", "HS256")
     ... )
     >>> jwt.decode(hs256_token, public_key)
     Traceback (most recent call last):
@@ -177,7 +183,7 @@ By default a ``Key`` uses the algorithms of ``jwt.encode()`` and
 .. code-block:: python
 
     jwt.register_algorithm("XH256", CustomHMAC(CustomHMAC.SHA256))
-    key = jwt.Key.from_secret(secret, "XH256")
+    key = jwt.Key.load(secret, "XH256")
     token = jwt.encode(payload, key)
 
 For an algorithm registered on your own ``PyJWS`` instance with
@@ -188,7 +194,7 @@ decode with that instance:
 
     jws = jwt.PyJWS()
     jws.register_algorithm("XH256", CustomHMAC(CustomHMAC.SHA256))
-    key = jwt.Key.from_secret(secret, "XH256", jws=jws)
+    key = jwt.Key.load(secret, "XH256", jws=jws)
     token = jws.encode(payload, key)
 
 The key is bound to the algorithm object the instance held when the key was
@@ -196,18 +202,18 @@ made. Encoding and decoding refuse the key with ``InvalidAlgorithmError``
 unless the instance has the same algorithm (the same object, or one of the
 same class with the same settings) under the key's algorithm name, so a key
 made for one instance's custom ``HS256`` is not accepted by an instance with
-the built-in ``HS256``. ``Key.from_secret()`` does not call the algorithm's
-``prepare_key()``.
+the built-in ``HS256``. ``Key.load()`` prepares the key with the algorithm's
+``prepare_key()``; ``Key.from_secret()`` does not call it.
 
 .. note::
 
     Decoding with a ``str`` or ``bytes`` key and an ``algorithms`` list that
     mixes HMAC (HS\*) with asymmetric algorithms (RS\*, PS\*, ES\*, EdDSA)
-    emits :class:`~jwt.warnings.InsecureAlgorithmsWarning`, and will raise
-    ``InvalidAlgorithmError`` in PyJWT 3. The warning is a ``UserWarning``, so
-    Python shows it by default. Such a list lets the token's ``alg`` header decide whether the
-    key is a secret or a public key. Use a ``Key`` instead, or give
-    ``algorithms`` a single family. HMAC means ``HMACAlgorithm`` and its
+    emits :class:`~jwt.warnings.InsecureAlgorithmsWarning`. PyJWT 3 raises
+    ``TypeError`` for every ``str`` or ``bytes`` key. The warning is a
+    ``UserWarning``, so Python shows it by default. Such a list lets the
+    token's ``alg`` header decide whether the key is a secret or a public key.
+    Use a ``Key`` instead. HMAC means ``HMACAlgorithm`` and its
     subclasses. Asymmetric means any algorithm whose
     :attr:`~jwt.algorithms.Algorithm.is_asymmetric` is ``True``, as for the
     built-in RSA, RSA-PSS, EC and EdDSA classes and their subclasses.
@@ -229,7 +235,7 @@ Specifying Additional Headers
 
 .. code-block:: pycon
 
-    >>> key = jwt.Key.from_secret(b"a-32-byte-or-longer-shared-secret", "HS256")
+    >>> key = jwt.Key.load(b"a-32-byte-or-longer-shared-secret", "HS256")
     >>> jwt.encode(
     ...     {"some": "payload"},
     ...     key,
@@ -302,7 +308,7 @@ The examples in this section sign and verify with this key:
 
 .. code-block:: pycon
 
-    >>> key = jwt.Key.from_secret(b"a-32-byte-or-longer-shared-secret", "HS256")
+    >>> key = jwt.Key.load(b"a-32-byte-or-longer-shared-secret", "HS256")
 
 Expiration Time Claim (exp)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -563,7 +569,7 @@ By default, short keys produce an ``InsecureKeyLengthWarning``:
 .. code-block:: pycon
 
     >>> import jwt
-    >>> encoded = jwt.encode({"some": "payload"}, jwt.Key.from_secret("short"))
+    >>> encoded = jwt.encode({"some": "payload"}, jwt.Key.load("short", "HS256"))
 
 To enforce minimum key lengths (raise ``InvalidKeyError`` on short keys),
 pass ``enforce_minimum_key_length=True`` in the options when creating a
@@ -573,7 +579,7 @@ pass ``enforce_minimum_key_length=True`` in the options when creating a
 
     >>> strict_jwt = jwt.PyJWT(options={"enforce_minimum_key_length": True})
     >>> try:
-    ...     strict_jwt.encode({"some": "payload"}, jwt.Key.from_secret("short"))
+    ...     strict_jwt.encode({"some": "payload"}, jwt.Key.load("short", "HS256"))
     ... except jwt.InvalidKeyError:
     ...     print("key too short")
     ...

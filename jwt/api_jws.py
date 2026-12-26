@@ -70,6 +70,50 @@ def _mixes_hmac_and_asymmetric(
     )
 
 
+def _is_raw_key(key: object) -> bool:
+    """Whether ``key`` is key material passed as is, rather than a
+    :class:`Key`, a :class:`PyJWK` or no key at all (``None``, ``""`` or
+    ``b""``).
+
+    Never raises, so a call that worked before still works.
+    """
+    if key is None:
+        return False
+    # Only the built-in types can be "no key". A subclass or a proxy is key
+    # material whatever its __len__ says.
+    if type(key) is str or type(key) is bytes:
+        return len(key) != 0
+    try:
+        return not isinstance(key, (Key, PyJWK))
+    except Exception:
+        # isinstance() reads key.__class__, which a lazy proxy computes.
+        return True
+
+
+def _warn_raw_key() -> None:
+    # PyJWT 3 raises TypeError here instead. The message is fixed text, so
+    # building it never reads the key.
+    warnings.warn(
+        "Passing a key that is not a jwt.Key or PyJWK is deprecated and will "
+        "raise TypeError in PyJWT 3. Use jwt.Key.load(key, algorithm), for an "
+        "HMAC secret too, or a PyJWK.",
+        RemovedInPyjwt3Warning,
+        stacklevel=_caller_stacklevel(),
+    )
+
+
+def _warn_str_algorithms(effect: str) -> None:
+    # PyJWT 3 raises TypeError here instead. The message never includes the
+    # caller's value, so a filter that records each message stays bounded.
+    warnings.warn(
+        "algorithms should be a list of names, such as ['HS256'], not a str. "
+        f"{effect} Passing a str is deprecated and will raise TypeError in "
+        "PyJWT 3.",
+        RemovedInPyjwt3Warning,
+        stacklevel=_caller_stacklevel(),
+    )
+
+
 def _same_algorithm(a: Algorithm, b: Algorithm) -> bool:
     """Whether ``a`` and ``b`` are the same algorithm: one object, or two
     objects of one class with equal attributes."""
@@ -116,6 +160,11 @@ class PyJWS:
         algorithms: Sequence[str] | None = None,
         options: SigOptions | None = None,
     ) -> None:
+        if isinstance(algorithms, str):
+            _warn_str_algorithms(
+                "A str is split into characters here, which disables every "
+                "algorithm whose name is longer than one character."
+            )
         self._algorithms = get_default_algorithms()
         self._valid_algs = (
             set(algorithms) if algorithms is not None else set(self._algorithms)
@@ -227,6 +276,9 @@ class PyJWS:
         is_payload_detached: bool = False,
         sort_headers: bool = True,
     ) -> str:
+        if _is_raw_key(key):
+            _warn_raw_key()
+
         segments: list[bytes] = []
 
         # declare a new var to narrow the type for type checkers
@@ -363,6 +415,27 @@ class PyJWS:
 
         verify_signature = merged_options["verify_signature"]
 
+        if self._is_raw_key_with_mixed_algorithms(key, algorithms, verify_signature):
+            # One warning, not this and the raw-key one. PyJWT 3 raises
+            # TypeError for every raw key, so for this case too.
+            warnings.warn(
+                "Passing a str/bytes key with an algorithms list that mixes HMAC and "
+                "asymmetric algorithms lets the token's alg header decide how the "
+                "key is used. Raw keys are deprecated and will raise TypeError in "
+                "PyJWT 3. Use jwt.Key.load(key, algorithm) to bind the key to "
+                "one algorithm.",
+                InsecureAlgorithmsWarning,
+                stacklevel=_caller_stacklevel(),
+            )
+        elif _is_raw_key(key):
+            _warn_raw_key()
+
+        if isinstance(algorithms, str):
+            _warn_str_algorithms(
+                "A str is matched by substring, so algorithms='ES256K' also "
+                "allows 'ES256'."
+            )
+
         if verify_signature and not algorithms and not isinstance(key, (PyJWK, Key)):
             raise DecodeError(
                 'It is required that you pass in a value for the "algorithms" argument when calling decode().'
@@ -375,17 +448,6 @@ class PyJWS:
                 f"set, not {type(algorithms).__name__}. Passing other objects is "
                 "deprecated and will raise TypeError in PyJWT 3.",
                 RemovedInPyjwt3Warning,
-                stacklevel=_caller_stacklevel(),
-            )
-
-        if self._is_raw_key_with_mixed_algorithms(key, algorithms, verify_signature):
-            # PyJWT 3 raises InvalidAlgorithmError here instead.
-            warnings.warn(
-                "Passing a str/bytes key with an algorithms list that mixes HMAC and "
-                "asymmetric algorithms is deprecated and will raise "
-                "InvalidAlgorithmError in PyJWT 3. Use jwt.Key.from_secret() for an "
-                "HMAC secret or jwt.Key.load(..., algorithm=...) for a key.",
-                InsecureAlgorithmsWarning,
                 stacklevel=_caller_stacklevel(),
             )
 
