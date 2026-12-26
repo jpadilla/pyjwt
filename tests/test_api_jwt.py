@@ -376,7 +376,18 @@ class TestJWT:
         # A structured/None exp/nbf/iat must raise a PyJWTError subclass, not
         # leak the runtime errors int() raises for unconvertible JSON values.
         secret = "secret"
-        jwt_message = jwt.encode({claim: value}, secret)
+        if value == float("inf"):
+
+            class _AllowNanEncoder(json.JSONEncoder):
+                def __init__(self, **kwargs):
+                    kwargs["allow_nan"] = True
+                    super().__init__(**kwargs)
+
+            jwt_message = jwt.encode(
+                {claim: value}, secret, json_encoder=_AllowNanEncoder
+            )
+        else:
+            jwt_message = jwt.encode({claim: value}, secret)
 
         expected = InvalidIssuedAtError if claim == "iat" else DecodeError
         with pytest.raises(expected) as exc:
@@ -1250,3 +1261,26 @@ class TestJWT:
 
         with pytest.raises(InvalidTokenError, match="Unsupported critical extension"):
             jwt.decode(token, secret, algorithms=["HS256"])
+
+
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
+def test_encode_rejects_non_json_floats_in_payload(value):
+    secret = "secret-key-that-is-at-least-32-bytes"
+    with pytest.raises(
+        ValueError, match="Out of range float values are not JSON compliant"
+    ):
+        pyjwt.encode({"sub": "user", "score": value}, secret, algorithm="HS256")
+
+
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
+def test_encode_rejects_non_json_floats_in_headers(value):
+    secret = "secret-key-that-is-at-least-32-bytes"
+    with pytest.raises(
+        ValueError, match="Out of range float values are not JSON compliant"
+    ):
+        pyjwt.encode(
+            {"sub": "user"},
+            secret,
+            algorithm="HS256",
+            headers={"extra": value},
+        )
