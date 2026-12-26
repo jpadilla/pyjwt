@@ -15,6 +15,28 @@ from .exceptions import (
 )
 from .types import JWKDict
 
+# JWK members that never hold key material, so they are safe to include in
+# error messages. Everything else (e.g. "d", "p", "k", "priv") may be secret.
+_NON_SECRET_JWK_MEMBERS = ("kty", "crv", "alg", "kid")
+
+
+def _describe_jwk(jwk_data: Any) -> str:
+    """Identify a JWK for an error message without revealing key material.
+
+    Error messages often end up in logs, so they must not include private
+    members such as ``d`` or ``k``. Only string values of non-secret members
+    are shown, as a suffix such as ``(kty='RSA', alg='RS999', kid='key-1')``
+    with a leading space. Returns an empty string if there is nothing to show.
+    """
+    if not isinstance(jwk_data, dict):
+        return ""
+    fields = [
+        f"{name}={jwk_data[name]!r}"
+        for name in _NON_SECRET_JWK_MEMBERS
+        if isinstance(jwk_data.get(name), str)
+    ]
+    return f" ({', '.join(fields)})" if fields else ""
+
 
 class PyJWK:
     def __init__(self, jwk_data: JWKDict, algorithm: str | None = None) -> None:
@@ -32,7 +54,7 @@ class PyJWK:
 
         kty = self._jwk_data.get("kty", None)
         if not kty:
-            raise InvalidKeyError(f"kty is not found: {self._jwk_data}")
+            raise InvalidKeyError(f"kty is not found{_describe_jwk(self._jwk_data)}")
 
         if not algorithm and isinstance(self._jwk_data, dict):
             algorithm = self._jwk_data.get("alg", None)
@@ -57,7 +79,9 @@ class PyJWK:
                 algorithm = "HS256"
             elif kty == "OKP":
                 if not crv:
-                    raise InvalidKeyError(f"crv is not found: {self._jwk_data}")
+                    raise InvalidKeyError(
+                        f"crv is not found{_describe_jwk(self._jwk_data)}"
+                    )
                 if crv == "Ed25519":
                     algorithm = "EdDSA"
                 else:
@@ -76,7 +100,7 @@ class PyJWK:
             self.Algorithm = get_default_algorithms()[algorithm]
         except KeyError:
             raise PyJWKError(
-                f"Unable to find an algorithm for key: {self._jwk_data}",
+                f"Unable to find an algorithm for key{_describe_jwk(self._jwk_data)}",
             ) from None
 
         try:
