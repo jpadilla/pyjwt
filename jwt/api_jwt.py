@@ -509,6 +509,9 @@ class PyJWT:
                 "Expiration Time claim (exp) must be an integer."
             ) from None
 
+        if exp > 253402300799:  # 9999-12-31 23:59:59 UTC, the end of datetime
+            raise DecodeError("Expiration Time claim (exp) is out of range.")
+
         if exp <= (now - leeway):
             raise ExpiredSignatureError("Signature has expired")
 

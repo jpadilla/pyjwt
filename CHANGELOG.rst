@@ -10,6 +10,9 @@ This project adheres to `Semantic Versioning <https://semver.org/>`__.
 Fixed
 ~~~~~
 
+- Reject an ``exp`` claim after the year 9999, for example one written in
+  milliseconds, in `#1191 <https://github.com/jpadilla/pyjwt/pull/1191>`__.
+
 - Raise ``InvalidKeyError`` instead of leaking ``cryptography``'s bare
   ``ValueError``, ``UnsupportedAlgorithm`` or ``UnicodeDecodeError`` when an
   EC or OKP key cannot be parsed, so that catching ``jwt.PyJWTError`` around
