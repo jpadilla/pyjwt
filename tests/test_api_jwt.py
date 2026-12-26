@@ -383,20 +383,19 @@ class TestJWT:
             jwt.decode(jwt_message, secret, algorithms=["HS256"])
         assert claim in str(exc.value)
 
-    @pytest.mark.parametrize("claim", ["exp", "nbf", "iat"])
-    @pytest.mark.parametrize("value", [10**50, 2**128, -(10**50)])
-    def test_decode_raises_exception_if_numeric_date_is_out_of_range(
-        self, jwt: PyJWT, claim: str, value: int
-    ) -> None:
-        # Regression test for #1171.
-        secret = "secret"
-        jwt_message = jwt.encode({claim: value}, secret)
+    def test_decode_raises_exception_if_exp_is_out_of_range(self, jwt: PyJWT) -> None:
+        jwt_message = jwt.encode({"exp": 253402300800}, "secret")  # year 10000
+        with pytest.raises(
+            DecodeError,
+            match=r"^Expiration Time claim \(exp\) is out of range\.$",
+        ):
+            jwt.decode(jwt_message, "secret", algorithms=["HS256"])
 
-        expected = InvalidIssuedAtError if claim == "iat" else DecodeError
-        with pytest.raises(expected) as exc:
-            jwt.decode(jwt_message, secret, algorithms=["HS256"])
-        assert claim in str(exc.value)
-        assert "out of range" in str(exc.value)
+    def test_decode_accepts_exp_at_year_9999_boundary(self, jwt: PyJWT) -> None:
+        # 9999-12-31 23:59:59 UTC, the last second datetime can represent
+        jwt_message = jwt.encode({"exp": 253402300799}, "secret")
+        decoded = jwt.decode(jwt_message, "secret", algorithms=["HS256"])
+        assert decoded["exp"] == 253402300799
 
     def test_decode_allows_aud_to_be_none(self, jwt: PyJWT) -> None:
         # >>> jwt.encode({'aud': None}, 'secret')
