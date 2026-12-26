@@ -28,9 +28,18 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        platform: ["ubuntu-latest", "windows-latest"]
+        # Every supported interpreter runs on Linux. Windows is a smoke test
+        # at the floor and the ceiling of what we support, not a mirror of
+        # this list, because it has never caught anything on its own. Across
+        # 28 failed runs covering 502 same-interpreter platform pairs there
+        # was no case where Windows failed and the same interpreter on Linux
+        # passed. The package has no platform-specific code, no file I/O and
+        # no platform skips in the suite, CRLF fixtures parse identically,
+        # and every fixture is ASCII, so cp1252 reads them like UTF-8. What
+        # Windows still proves is that the cryptography wheels install and
+        # nothing here is accidentally POSIX-only, which two jobs cover.
+        platform: ["ubuntu-latest"]
         python-version:
-          - "3.9"
           - "3.10"
           - "3.11"
           - "3.12"
@@ -39,14 +48,18 @@ jobs:
           - "3.15"
           - "pypy3.10"
           - "pypy3.11"
-        exclude:
+        include:
           # ubuntu-latest is now Ubuntu 26.04, and actions/python-versions
           # publishes no CPython 3.9 build for it (22.04 and 24.04 only).
-          - platform: "ubuntu-latest"
-            python-version: "3.9"
-        include:
           - platform: "ubuntu-24.04"
             python-version: "3.9"
+          # The oldest and the newest interpreter we claim to support. 3.9 is
+          # the floor users can hold us to, and 3.15 is where a change in
+          # behaviour shows up first.
+          - platform: "windows-latest"
+            python-version: "3.9"
+          - platform: "windows-latest"
+            python-version: "3.15"
 
     steps:
       - uses: "actions/checkout@v7"
@@ -103,7 +116,7 @@ jobs:
       # over a month while Python 3.9 was unavailable on ubuntu-latest.
       fail-fast: false
       matrix:
-        os: ["ubuntu-latest", "windows-latest", "macos-latest"]
+        os: ["ubuntu-latest", "windows-latest"]
         python-version: ["3.9", "3.13"]
         exclude:
           - os: "ubuntu-latest"
@@ -111,6 +124,12 @@ jobs:
         include:
           - os: "ubuntu-24.04"
             python-version: "3.9"
+          # Only one macOS entry. The 3.9 one was cancelled in 3 of 5 runs
+          # without ever being given a runner, recording zero steps and
+          # burning 16 to 18 minutes each time, while this 3.13 one passed
+          # every time. A job that never executes cannot catch anything.
+          - os: "macos-latest"
+            python-version: "3.13"
 
     name: "Verify dev env (Python ${{ matrix.python-version }}, ${{ matrix.os }})"
     runs-on: "${{ matrix.os }}"
