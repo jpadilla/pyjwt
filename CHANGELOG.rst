@@ -7,6 +7,16 @@ This project adheres to `Semantic Versioning <https://semver.org/>`__.
 `Unreleased <https://github.com/jpadilla/pyjwt/compare/2.15.1...HEAD>`__
 -------------------------------------------------------------------------
 
+Security
+~~~~~~~~
+
+- Reject duplicate JSON member names in the JWT header and payload
+  instead of resolving them last-wins. This also applies on the
+  unverified paths (``get_unverified_header`` and
+  ``verify_signature=False``), so tokens that previously routed key
+  selection by a last-wins ``kid`` now fail before key lookup in
+  `#1304 <https://github.com/jpadilla/pyjwt/pull/1304>`__.
+
 Fixed
 ~~~~~
 
