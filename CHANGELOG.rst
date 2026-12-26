@@ -7,6 +7,33 @@ This project adheres to `Semantic Versioning <https://semver.org/>`__.
 `Unreleased <https://github.com/jpadilla/pyjwt/compare/2.15.1...HEAD>`__
 -------------------------------------------------------------------------
 
+Fixed
+~~~~~
+
+- Raise ``InvalidKeyError`` instead of leaking ``cryptography``'s bare
+  ``ValueError``, ``UnsupportedAlgorithm`` or ``UnicodeDecodeError`` when an
+  EC or OKP key cannot be parsed, so that catching ``jwt.PyJWTError`` around
+  ``jwt.decode`` handles a malformed key of those types. ``RSAAlgorithm``
+  already did this for unparseable keys, though it can still surface
+  ``UnsupportedAlgorithm`` for an unsupported key type. No key that was
+  rejected before is accepted now, or the reverse; only the exception type
+  changes (`#1317 <https://github.com/jpadilla/pyjwt/pull/1317>`__).
+
+- Name the expected and actual key classes in the ``InvalidKeyError`` raised
+  for a key of the wrong cryptographic family. The message previously
+  embedded a ``<generator object ...>`` repr instead of the class names
+  (`#1316 <https://github.com/jpadilla/pyjwt/pull/1316>`__).
+
+- Restore ``mypy`` compatibility with ``cryptography`` 51.0.0 and later, which
+  added ``MLDSA44Ed25519PublicKey`` to ``SSHPublicKeyTypes`` but not to
+  ``PublicKeyTypes``. Key handling at runtime is unchanged; an SSH key of an
+  unsupported type was and still is rejected rather than accepted
+  (`#1316 <https://github.com/jpadilla/pyjwt/pull/1316>`__).
+
+- Raise ``InvalidKeyError`` instead of ``UnsupportedAlgorithm`` when an EC
+  key uses a curve the cryptography backend doesn't support, and skip the
+  P-192 tests on such backends (`#1153 <https://github.com/jpadilla/pyjwt/issues/1153>`__).
+
 Changed
 ~~~~~~~
 

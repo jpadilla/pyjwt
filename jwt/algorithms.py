@@ -106,6 +106,9 @@ try:
             PrivateKeyTypes,
             PublicKeyTypes,
         )
+        from cryptography.hazmat.primitives.serialization.ssh import (
+            SSHPublicKeyTypes,
+        )
 
     has_crypto = True
 except ModuleNotFoundError:
@@ -203,13 +206,15 @@ class Algorithm(ABC):
         else:
             return bytes(hash_alg(bytestr).digest())
 
-    def check_crypto_key_type(self, key: PublicKeyTypes | PrivateKeyTypes) -> None:
+    def check_crypto_key_type(self, key: object) -> None:
         """Check that the key belongs to the right cryptographic family.
 
         Note that this method only works when ``cryptography`` is installed.
 
-        :param key: Potentially a cryptography key
-        :type key: :py:data:`PublicKeyTypes <cryptography.hazmat.primitives.asymmetric.types.PublicKeyTypes>` | :py:data:`PrivateKeyTypes <cryptography.hazmat.primitives.asymmetric.types.PrivateKeyTypes>`
+        :param key: Potentially a cryptography key. Any object is accepted;
+            deciding whether it is a key this algorithm supports is the whole
+            point of this method.
+        :type key: object
         :raises ValueError: if ``cryptography`` is not installed, or this method is called by a non-cryptography algorithm
         :raises InvalidKeyError: if the key doesn't match the expected key classes
         """
@@ -219,7 +224,7 @@ class Algorithm(ABC):
             )
 
         if not isinstance(key, self._crypto_key_types):
-            valid_classes = (cls.__name__ for cls in self._crypto_key_types)
+            valid_classes = ", ".join(cls.__name__ for cls in self._crypto_key_types)
             actual_class = key.__class__.__name__
             self_class = self.__class__.__name__
             raise InvalidKeyError(
@@ -541,7 +546,9 @@ if has_crypto:
 
             try:
                 if key_bytes.startswith(b"ssh-rsa"):
-                    public_key: PublicKeyTypes = load_ssh_public_key(key_bytes)
+                    public_key: PublicKeyTypes | SSHPublicKeyTypes = (
+                        load_ssh_public_key(key_bytes)
+                    )
                     self.check_crypto_key_type(public_key)
                     return cast(RSAPublicKey, public_key)
                 else:
@@ -741,7 +748,9 @@ if has_crypto:
             # the Verifying Key first.
             try:
                 if key_bytes.startswith(b"ecdsa-sha2-"):
-                    public_key: PublicKeyTypes = load_ssh_public_key(key_bytes)
+                    public_key: PublicKeyTypes | SSHPublicKeyTypes = (
+                        load_ssh_public_key(key_bytes)
+                    )
                 else:
                     public_key = load_pem_public_key(key_bytes)
 
@@ -750,8 +759,17 @@ if has_crypto:
                 ec_public_key = cast(EllipticCurvePublicKey, public_key)
                 self._validate_curve(ec_public_key)
                 return ec_public_key
+            except UnsupportedAlgorithm as e:
+                raise InvalidKeyError(f"Unsupported EC key: {e}") from e
             except ValueError:
-                private_key = load_pem_private_key(key_bytes, password=None)
+                try:
+                    private_key = load_pem_private_key(key_bytes, password=None)
+                except UnsupportedAlgorithm as e:
+                    raise InvalidKeyError(f"Unsupported EC key: {e}") from e
+                except ValueError as e:
+                    raise InvalidKeyError(
+                        "Could not parse the provided public key."
+                    ) from e
                 self.check_crypto_key_type(private_key)
                 ec_private_key = cast(EllipticCurvePrivateKey, private_key)
                 self._validate_curve(ec_private_key)
@@ -963,18 +981,27 @@ if has_crypto:
                 self.check_crypto_key_type(key)
                 return key
 
-            key_str = key.decode("utf-8") if isinstance(key, bytes) else key
-            key_bytes = key.encode("utf-8") if isinstance(key, str) else key
+            loaded_key: PublicKeyTypes | PrivateKeyTypes | SSHPublicKeyTypes
+            # InvalidKeyError is not a ValueError, so the guard below re-raises
+            # only cryptography's own parse failures, never our own rejection.
+            # The decode is inside the guard because UnicodeDecodeError is a
+            # ValueError, and non-UTF-8 bytes are just another unparseable key.
+            try:
+                key_str = key.decode("utf-8") if isinstance(key, bytes) else key
+                key_bytes = key.encode("utf-8") if isinstance(key, str) else key
 
-            loaded_key: PublicKeyTypes | PrivateKeyTypes
-            if "-----BEGIN PUBLIC" in key_str:
-                loaded_key = load_pem_public_key(key_bytes)
-            elif "-----BEGIN PRIVATE" in key_str:
-                loaded_key = load_pem_private_key(key_bytes, password=None)
-            elif key_str[0:4] == "ssh-":
-                loaded_key = load_ssh_public_key(key_bytes)
-            else:
-                raise InvalidKeyError("Not a public or private key")
+                if "-----BEGIN PUBLIC" in key_str:
+                    loaded_key = load_pem_public_key(key_bytes)
+                elif "-----BEGIN PRIVATE" in key_str:
+                    loaded_key = load_pem_private_key(key_bytes, password=None)
+                elif key_str[0:4] == "ssh-":
+                    loaded_key = load_ssh_public_key(key_bytes)
+                else:
+                    raise InvalidKeyError("Not a public or private key")
+            except UnsupportedAlgorithm as e:
+                raise InvalidKeyError(f"Unsupported OKP key: {e}") from e
+            except ValueError as e:
+                raise InvalidKeyError("Could not parse the provided public key.") from e
 
             # Explicit check the key to prevent confusing errors from cryptography
             self.check_crypto_key_type(loaded_key)

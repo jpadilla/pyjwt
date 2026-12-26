@@ -417,8 +417,12 @@ class TestJWT:
             "nbf": current_datetime,
         }
         jwt_message = jwt.encode(payload, secret)
+        # This test is about encoding datetimes and not mutating the payload,
+        # but "exp" is now, so the token is already expiring. leeway only has
+        # to outlast the gap between encode and decode; at leeway=1 a busy
+        # runner that stalls over a second fails the test for no real reason.
         decoded_payload = jwt.decode(
-            jwt_message, secret, leeway=1, algorithms=["HS256"]
+            jwt_message, secret, leeway=60, algorithms=["HS256"]
         )
 
         assert decoded_payload["exp"] == timegm(current_datetime.utctimetuple())
