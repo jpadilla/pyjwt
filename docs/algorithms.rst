@@ -79,8 +79,8 @@ by using the `algorithm` parameter:
     eyJhbGciOiJIUzUxMiIsInR5cCI6IkpXVCJ9.eyJzb21lIjoicGF5bG9hZCJ9.WTzLzFO079PduJiFIyzrOah54YaM8qoxH9fLMQoQhKtw3_fMGjImIOokijDkXVbyfBqhMo2GCNu4w9v7UXvnpA
 
 When decoding, you can also specify which algorithms you would like to permit
-when validating the JWT by using the `algorithms` parameter which takes a list
-of allowed algorithms:
+when validating the JWT by using the `algorithms` parameter, which takes a
+sequence of allowed algorithm names (e.g. a list):
 
 .. code-block:: pycon
 
