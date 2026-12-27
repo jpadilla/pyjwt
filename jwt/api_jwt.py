@@ -474,7 +474,7 @@ class PyJWT:
         leeway: float,
     ) -> None:
         try:
-            iat = int(payload["iat"])
+            iat = _numeric_date(payload["iat"])
         except (ValueError, TypeError, OverflowError):
             raise InvalidIssuedAtError(
                 "Issued At claim (iat) must be an integer."
@@ -489,7 +489,7 @@ class PyJWT:
         leeway: float,
     ) -> None:
         try:
-            nbf = int(payload["nbf"])
+            nbf = _numeric_date(payload["nbf"])
         except (ValueError, TypeError, OverflowError):
             raise DecodeError("Not Before claim (nbf) must be an integer.") from None
 
@@ -503,7 +503,7 @@ class PyJWT:
         leeway: float,
     ) -> None:
         try:
-            exp = int(payload["exp"])
+            exp = _numeric_date(payload["exp"])
         except (ValueError, TypeError, OverflowError):
             raise DecodeError(
                 "Expiration Time claim (exp) must be an integer."
@@ -586,6 +586,19 @@ class PyJWT:
                 raise InvalidIssuerError(
                     'Issuer param must be "str" or "Container[str]"'
                 ) from None
+
+
+def _numeric_date(value: Any) -> float:
+    """Convert a NumericDate claim value for comparison with the current time.
+
+    ``int()`` rejects values that are not numbers (including NaN and
+    infinity), but it truncates floats. NumericDate values may have a
+    fractional part (RFC 7519, section 2), so floats are kept as they are.
+    """
+    number = int(value)
+    if isinstance(value, float):
+        return value
+    return number
 
 
 _jwt_global_obj = PyJWT()
