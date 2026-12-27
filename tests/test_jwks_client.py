@@ -255,6 +255,65 @@ class TestPyJWKClient:
 
         assert "The JWKS endpoint did not contain any signing keys" in str(exc.value)
 
+    def test_get_signing_keys_if_key_ops_permits_verify(self) -> None:
+        url = "https://dev-87evx9ru.auth0.com/.well-known/jwks.json"
+
+        mocked_key = RESPONSE_DATA_WITH_MATCHING_KID["keys"][0].copy()
+        mocked_key["key_ops"] = ["verify", "wrapKey"]
+        response = {"keys": [mocked_key]}
+
+        with mocked_success_response(response):
+            jwks_client = PyJWKClient(url)
+            signing_keys = jwks_client.get_signing_keys()
+
+        assert len(signing_keys) == 1
+        assert isinstance(signing_keys[0], PyJWK)
+
+    @pytest.mark.parametrize(
+        "key_ops",
+        [
+            ["encrypt"],
+            ["wrapKey", "deriveKey"],
+            ["sign"],
+            [],
+            # Not the array RFC 7517 section 4.3 defines, so not a
+            # declaration that can be honored.
+            "verify",
+        ],
+    )
+    def test_get_signing_keys_raises_if_key_ops_omits_verify(
+        self, key_ops: Any
+    ) -> None:
+        url = "https://dev-87evx9ru.auth0.com/.well-known/jwks.json"
+
+        mocked_key = RESPONSE_DATA_WITH_MATCHING_KID["keys"][0].copy()
+        mocked_key["key_ops"] = key_ops
+        response = {"keys": [mocked_key]}
+
+        with mocked_success_response(response):
+            jwks_client = PyJWKClient(url)
+
+            with pytest.raises(PyJWKClientError) as exc:
+                jwks_client.get_signing_keys()
+
+        assert "The JWKS endpoint did not contain any signing keys" in str(exc.value)
+
+    def test_get_signing_key_skips_key_ops_without_verify(self) -> None:
+        url = "https://dev-87evx9ru.auth0.com/.well-known/jwks.json"
+        kid = "NEE1QURBOTM4MzI5RkFDNTYxOTU1MDg2ODgwQ0UzMTk1QjYyRkRFQw"
+
+        mocked_key = RESPONSE_DATA_WITH_MATCHING_KID["keys"][0].copy()
+        mocked_key["key_ops"] = ["encrypt"]
+        response = {"keys": [mocked_key]}
+
+        with mocked_success_response(response):
+            jwks_client = PyJWKClient(url, cooldown_duration=0)
+
+            with pytest.raises(PyJWKClientError) as exc:
+                jwks_client.get_signing_key(kid)
+
+        assert "The JWKS endpoint did not contain any signing keys" in str(exc.value)
+
     def test_get_signing_key(self) -> None:
         url = "https://dev-87evx9ru.auth0.com/.well-known/jwks.json"
         kid = "NEE1QURBOTM4MzI5RkFDNTYxOTU1MDg2ODgwQ0UzMTk1QjYyRkRFQw"

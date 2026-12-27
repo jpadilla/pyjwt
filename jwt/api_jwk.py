@@ -136,6 +136,14 @@ class PyJWK:
         """
         return self._jwk_data.get("use", None)
 
+    @property
+    def key_operations(self) -> list[str] | None:
+        """The `key_ops` property from the JWK.
+
+        :rtype: list[str] or None
+        """
+        return self._jwk_data.get("key_ops", None)
+
 
 class PyJWKSet:
     def __init__(self, keys: list[JWKDict]) -> None:
