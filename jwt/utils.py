@@ -1,16 +1,30 @@
 import base64
 import binascii
 import re
-from typing import Optional, Union
+import sys
+from typing import TYPE_CHECKING, Optional, Union
 
-try:
+if TYPE_CHECKING:
     from cryptography.hazmat.primitives.asymmetric.ec import EllipticCurve
+
+# PEP 810 (Python 3.15+): imported when first used, rather than on
+# ``import jwt``; see jwt.algorithms. A lazy import only fails when it is
+# used, so it needs no try block, and an import in a try block is never lazy.
+__lazy_modules__ = ["cryptography.hazmat.primitives.asymmetric.utils"]
+
+if sys.version_info >= (3, 15):
     from cryptography.hazmat.primitives.asymmetric.utils import (
         decode_dss_signature,
         encode_dss_signature,
     )
-except ModuleNotFoundError:
-    pass
+else:
+    try:
+        from cryptography.hazmat.primitives.asymmetric.utils import (
+            decode_dss_signature,
+            encode_dss_signature,
+        )
+    except ModuleNotFoundError:
+        pass
 
 
 def force_bytes(value: Union[bytes, str]) -> bytes:
