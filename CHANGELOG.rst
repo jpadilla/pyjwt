@@ -10,6 +10,16 @@ This project adheres to `Semantic Versioning <https://semver.org/>`__.
 Fixed
 ~~~~~
 
+- Honor the ``key_ops`` JWK member when ``PyJWKClient`` picks signing keys.
+  A key set member that declares ``key_ops`` without ``"verify"``, such as an
+  encryption-only ``["encrypt", "wrapKey"]`` key, was returned by
+  ``get_signing_keys()`` and used to check token signatures, even though the
+  equivalent ``"use": "enc"`` declaration was already honored. ``key_ops`` is
+  now read alongside ``use``, and ``PyJWK.key_operations`` exposes the member
+  the way ``PyJWK.public_key_use`` exposes ``use``. A member that omits
+  ``key_ops`` is unaffected (`RFC 7517 section 4.3
+  <https://www.rfc-editor.org/rfc/rfc7517#section-4.3>`__).
+
 - Raise ``InvalidKeyError`` instead of leaking ``cryptography``'s bare
   ``ValueError``, ``UnsupportedAlgorithm`` or ``UnicodeDecodeError`` when an
   EC or OKP key cannot be parsed, so that catching ``jwt.PyJWTError`` around

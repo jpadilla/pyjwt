@@ -31,6 +31,19 @@ class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
         return None
 
 
+def _permits_verification(key_operations: Any) -> bool:
+    # RFC 7517 section 4.3: `key_ops` is an array naming the operations the
+    # key is intended for. Omitted, it constrains nothing, the same way an
+    # omitted `use` does. Present, it is the issuer saying which operations
+    # this key is published for, so a list without "verify" is not a key to
+    # check signatures with. Anything other than a list is not a declaration
+    # that can be honored, and `use` is treated the same way.
+    if key_operations is None:
+        return True
+
+    return isinstance(key_operations, list) and "verify" in key_operations
+
+
 class PyJWKClient:
     def __init__(
         self,
@@ -235,7 +248,8 @@ class PyJWKClient:
         """Return all signing keys from the JWK Set.
 
         Filters the JWK Set to keys whose ``use`` is ``"sig"`` (or
-        unspecified) and that have a ``kid``.
+        unspecified), whose ``key_ops`` includes ``"verify"`` (or is
+        unspecified), and that have a ``kid``.
 
         :param refresh: Force a fresh fetch from the endpoint, bypassing
             the cache.
@@ -252,7 +266,9 @@ class PyJWKClient:
         signing_keys = [
             jwk_set_key
             for jwk_set_key in jwk_set.keys
-            if jwk_set_key.public_key_use in ["sig", None] and jwk_set_key.key_id
+            if jwk_set_key.public_key_use in ["sig", None]
+            and _permits_verification(jwk_set_key.key_operations)
+            and jwk_set_key.key_id
         ]
 
         if not signing_keys:

@@ -38,6 +38,17 @@ class TestPyJWK:
         assert jwk.key_type == "RSA"
         assert jwk.key_id == "keyid-abc123"
         assert jwk.public_key_use == "sig"
+        assert jwk.key_operations == ["verify"]
+
+    @crypto_required
+    def test_key_operations_is_none_when_key_ops_is_absent(self) -> None:
+        with open(key_path("jwk_rsa_pub.json")) as keyfile:
+            key_data = json.loads(keyfile.read())
+
+        jwk = PyJWK.from_dict(key_data)
+
+        assert "key_ops" not in key_data
+        assert jwk.key_operations is None
 
     @crypto_required
     def test_should_load_key_from_jwk_data_json_string(self) -> None:
