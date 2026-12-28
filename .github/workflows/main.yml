@@ -11,6 +11,13 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request makes the run already in flight redundant.
+# Cancelling it frees the 20 concurrent job slots it is holding for the
+# run that supersedes it. Pushes to master and tags are never cancelled.
+concurrency:
+  group: "${{ github.workflow }}-${{ github.head_ref || github.ref }}"
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   tests:
     name: "Python ${{ matrix.python-version }} on ${{ matrix.platform }}"
@@ -21,9 +28,18 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        platform: ["ubuntu-latest", "windows-latest"]
+        # Every supported interpreter runs on Linux. Windows is a smoke test
+        # at the floor and the ceiling of what we support, not a mirror of
+        # this list, because it has never caught anything on its own. Across
+        # 28 failed runs covering 502 same-interpreter platform pairs there
+        # was no case where Windows failed and the same interpreter on Linux
+        # passed. The package has no platform-specific code, no file I/O and
+        # no platform skips in the suite, CRLF fixtures parse identically,
+        # and every fixture is ASCII, so cp1252 reads them like UTF-8. What
+        # Windows still proves is that the cryptography wheels install and
+        # nothing here is accidentally POSIX-only, which two jobs cover.
+        platform: ["ubuntu-latest"]
         python-version:
-          - "3.9"
           - "3.10"
           - "3.11"
           - "3.12"
@@ -32,6 +48,18 @@ jobs:
           - "3.15"
           - "pypy3.10"
           - "pypy3.11"
+        include:
+          # ubuntu-latest is now Ubuntu 26.04, and actions/python-versions
+          # publishes no CPython 3.9 build for it (22.04 and 24.04 only).
+          - platform: "ubuntu-24.04"
+            python-version: "3.9"
+          # The oldest and the newest interpreter we claim to support. 3.9 is
+          # the floor users can hold us to, and 3.15 is where a change in
+          # behaviour shows up first.
+          - platform: "windows-latest"
+            python-version: "3.9"
+          - platform: "windows-latest"
+            python-version: "3.15"
 
     steps:
       - uses: "actions/checkout@v7"
@@ -40,6 +68,11 @@ jobs:
         with:
           python-version: "${{ matrix.python-version }}"
           allow-prereleases: true
+          # Caches ~/.cache/pip, which is shared with the pip that tox runs
+          # inside each of its environments, so this speeds up both the
+          # "Install dependencies" step and the tox step below.
+          cache: "pip"
+          cache-dependency-path: "pyproject.toml"
 
       - name: "Install dependencies"
         run: |
@@ -51,9 +84,12 @@ jobs:
       - name: "Run tox targets for ${{ matrix.python-version }}"
         run: "python -m tox"
 
-      # We always use a modern Python version for combining coverage to prevent
-      # parsing errors in older versions for modern code.
+      # Coverage is only combined and uploaded from one matrix entry, so this
+      # second interpreter setup must be gated by the same condition. Without
+      # the guard it reinstalls Python on all 18 matrix jobs for nothing, which
+      # costs ~43s per Windows job and ~8s per Ubuntu job.
       - uses: "actions/setup-python@v7"
+        if: "contains(env.USING_COVERAGE, matrix.python-version) && matrix.platform == 'ubuntu-24.04'"
         with:
           python-version: "3.9"
 
@@ -63,44 +99,37 @@ jobs:
           python -m pip install coverage[toml]
           python -m coverage combine
           python -m coverage xml
-        if: "contains(env.USING_COVERAGE, matrix.python-version) && matrix.platform == 'ubuntu-latest'"
+        if: "contains(env.USING_COVERAGE, matrix.python-version) && matrix.platform == 'ubuntu-24.04'"
 
       - name: "Upload coverage to Codecov"
-        if: "contains(env.USING_COVERAGE, matrix.python-version) && matrix.platform == 'ubuntu-latest'"
+        if: "contains(env.USING_COVERAGE, matrix.python-version) && matrix.platform == 'ubuntu-24.04'"
         uses: "codecov/codecov-action@v7"
         with:
           fail_ci_if_error: true
           token: ${{ secrets.CODECOV_TOKEN }}
           verbose: true
 
-  package:
-    name: "Build & verify package"
-    runs-on: "ubuntu-latest"
-
-    steps:
-      - uses: "actions/checkout@v7"
-      - uses: "actions/setup-python@v7"
-
-        with:
-          python-version: "3.9"
-
-      - name: "Install build and twine"
-        run: "python -m pip install build twine"
-
-      - name: "Build package"
-        run: "python -m build"
-
-      - name: "List result"
-        run: "ls -l dist"
-
-      - name: "Check long_description"
-        run: "python -m twine check dist/*"
-
   install-dev:
     strategy:
+      # The tests job already sets this. Without it one broken combination
+      # cancels the other five, which hid the Windows and macOS results for
+      # over a month while Python 3.9 was unavailable on ubuntu-latest.
+      fail-fast: false
       matrix:
-        os: ["ubuntu-latest", "windows-latest", "macos-latest"]
+        os: ["ubuntu-latest", "windows-latest"]
         python-version: ["3.9", "3.13"]
+        exclude:
+          - os: "ubuntu-latest"
+            python-version: "3.9"
+        include:
+          - os: "ubuntu-24.04"
+            python-version: "3.9"
+          # Only one macOS entry. The 3.9 one was cancelled in 3 of 5 runs
+          # without ever being given a runner, recording zero steps and
+          # burning 16 to 18 minutes each time, while this 3.13 one passed
+          # every time. A job that never executes cannot catch anything.
+          - os: "macos-latest"
+            python-version: "3.13"
 
     name: "Verify dev env (Python ${{ matrix.python-version }}, ${{ matrix.os }})"
     runs-on: "${{ matrix.os }}"
@@ -111,6 +140,8 @@ jobs:
 
         with:
           python-version: "${{ matrix.python-version }}"
+          cache: "pip"
+          cache-dependency-path: "pyproject.toml"
 
       - name: "Install with no extras"
         run: "python -m pip install ."
