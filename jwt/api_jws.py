@@ -23,7 +23,7 @@ from .exceptions import (
     InvalidSignatureError,
     InvalidTokenError,
 )
-from .utils import base64url_decode, base64url_encode
+from .utils import base64url_decode, base64url_encode, str_like_text
 from .warnings import (
     InsecureAlgorithmsWarning,
     InsecureKeyLengthWarning,
@@ -160,7 +160,7 @@ class PyJWS:
         algorithms: Sequence[str] | None = None,
         options: SigOptions | None = None,
     ) -> None:
-        if isinstance(algorithms, str):
+        if isinstance(algorithms, str) or str_like_text(algorithms) is not None:
             _warn_str_algorithms(
                 "A str is split into characters here, which disables every "
                 "algorithm whose name is longer than one character."
@@ -430,7 +430,7 @@ class PyJWS:
         elif _is_raw_key(key):
             _warn_raw_key()
 
-        if isinstance(algorithms, str):
+        if isinstance(algorithms, str) or str_like_text(algorithms) is not None:
             _warn_str_algorithms(
                 "A str is matched by substring, so algorithms='ES256K' also "
                 "allows 'ES256'."

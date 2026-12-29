@@ -28,7 +28,15 @@ from jwt.warnings import (
     RemovedInPyjwt3Warning,
 )
 
-from .utils import crypto_required, key_path, no_crypto_required
+from .utils import (
+    KeyCreatingMapping,
+    crypto_required,
+    key_path,
+    no_crypto_required,
+    not_string_like,
+    recording_collections,
+    string_like,
+)
 
 try:
     from cryptography.hazmat.primitives.serialization import (
@@ -2475,6 +2483,44 @@ class TestStrAlgorithmsDeprecation:
         assert "split into characters" in str(record[0].message)
         # Unchanged behaviour: every multi-character name is disabled.
         assert sorted(jws.get_algorithms()) == ["2", "5", "6", "H", "S"]
+
+    @string_like
+    def test_string_like_algorithms_warn_like_a_str(self, make: Any) -> None:
+        key = self._key()
+        token = PyJWS().encode(b"payload", key)
+        algorithms = make("HS256")
+        with str_algorithms_warning() as record:
+            assert PyJWS().decode(token, key, algorithms=algorithms) == b"payload"
+        assert len(record) == 1
+        assert record[0].filename == __file__
+
+        with str_algorithms_warning() as record:
+            PyJWS(algorithms=algorithms)
+        assert "split into characters" in str(record[0].message)
+
+    @not_string_like
+    def test_values_not_equal_to_their_str_do_not_warn(self, cls: Any) -> None:
+        key = self._key()
+        token = PyJWS().encode(b"payload", key)
+        algorithms = cls("HS256", "HS256")
+        assert PyJWS().decode(token, key, algorithms=algorithms) == b"payload"
+        assert PyJWS(algorithms=algorithms).get_algorithms() == ["HS256"]
+
+    def test_key_creating_mapping_is_unchanged(self) -> None:
+        key = self._key()
+        token = PyJWS().encode(b"payload", key)
+        algorithms: Any = KeyCreatingMapping(dict, {"HS256": True})
+        assert PyJWS().decode(token, key, algorithms=algorithms) == b"payload"
+        PyJWS(algorithms=algorithms)
+        assert sorted(algorithms) == ["HS256"]
+
+    def test_str_and_eq_are_never_called_on_a_collection(self) -> None:
+        key = self._key()
+        token = PyJWS().encode(b"payload", key)
+        for algorithms in recording_collections("HS256"):
+            assert PyJWS().decode(token, key, algorithms=algorithms) == b"payload"
+            PyJWS(algorithms=algorithms)
+            assert algorithms.calls == []
 
     @pytest.mark.parametrize("algorithms", [["HS256"], ("HS256",), {"HS256"}, None])
     def test_other_values_do_not_warn(self, algorithms: Any) -> None:

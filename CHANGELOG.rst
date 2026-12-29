@@ -39,7 +39,9 @@ Deprecated
   ``RemovedInPyjwt3Warning``. In ``decode`` a ``str`` is matched by
   substring, so ``"ES256K"`` also allows ``ES256``; ``PyJWS()`` splits it
   into characters, which disables every algorithm. PyJWT 3 will raise
-  ``TypeError``. Pass a list instead.
+  ``TypeError``. Pass a list instead. A value that is not a ``str``, list,
+  tuple, set or dict but equals its own ``str()``, such as a
+  ``collections.UserString`` or a lazy string, emits the same warning.
 - Decoding with signature verification, a ``str``/``bytes`` key and an
   ``algorithms`` list that mixes HMAC and asymmetric algorithms emits the
   new ``InsecureAlgorithmsWarning``, a ``UserWarning`` shown by default,

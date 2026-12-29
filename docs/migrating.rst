@@ -28,8 +28,9 @@ What is deprecated
        mixes HMAC and asymmetric algorithms
      - ``InsecureAlgorithmsWarning``
      - One ``jwt.Key`` per algorithm (see below)
-   * - ``algorithms`` given as a ``str``, such as ``algorithms="HS256"``, to
-       ``decode`` or ``PyJWS()``
+   * - ``algorithms`` given as a ``str``, such as ``algorithms="HS256"``, or
+       as another value that equals its own ``str()``, such as a
+       ``collections.UserString``, to ``decode`` or ``PyJWS()``
      - ``RemovedInPyjwt3Warning``
      - A list: ``algorithms=["HS256"]``
    * - ``issuer`` given as anything other than a ``str`` or a list, tuple,
