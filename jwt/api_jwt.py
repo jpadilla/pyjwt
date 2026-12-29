@@ -8,7 +8,7 @@ from collections.abc import Container, Iterable, Sequence
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any, Union, cast
 
-from .api_jws import PyJWS, _ALGORITHM_UNSET, _jws_global_obj
+from .api_jws import PyJWS, _ALGORITHM_UNSET, _jws_global_obj, _reject_json_constant
 from .exceptions import (
     DecodeError,
     ExpiredSignatureError,
@@ -171,6 +171,7 @@ class PyJWT:
             payload,
             separators=(",", ":"),
             cls=json_encoder,
+            allow_nan=False,
         ).encode("utf-8")
 
     def decode_complete(
@@ -295,7 +296,9 @@ class PyJWT:
         payloads.
         """
         try:
-            payload: dict[str, Any] = json.loads(decoded["payload"])
+            payload: dict[str, Any] = json.loads(
+                decoded["payload"], parse_constant=_reject_json_constant
+            )
         except (ValueError, RecursionError) as e:
             raise DecodeError(f"Invalid payload string: {e}") from e
         if not isinstance(payload, dict):

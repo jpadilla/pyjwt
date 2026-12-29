@@ -1,3 +1,5 @@
+import hashlib
+import hmac
 import json
 from decimal import Decimal
 
@@ -191,6 +193,22 @@ class TestJWS:
                 b"e\xc8@\xb6\x00\xd5\xde\x9aa|s\xcfZB"
             ),
         }
+
+    def test_encode_rejects_non_finite_header_values(self, jws: PyJWS) -> None:
+        with pytest.raises(ValueError, match="Out of range float values"):
+            jws.encode(b"payload", "secret", headers={"score": float("nan")})
+
+    def test_decode_rejects_non_finite_header_constants(self, jws: PyJWS) -> None:
+        for constant in ("NaN", "Infinity", "-Infinity"):
+            header = base64url_encode(
+                f'{{"alg":"HS256","typ":"JWT","score":{constant}}}'.encode()
+            )
+            payload = base64url_encode(b"payload")
+            signing_input = header + b"." + payload
+            signature = hmac.new(b"secret", signing_input, hashlib.sha256).digest()
+            token = (signing_input + b"." + base64url_encode(signature)).decode()
+            with pytest.raises(DecodeError, match="Invalid header string"):
+                jws.decode_complete(token, "secret", algorithms=["HS256"])
 
     def test_encode_algorithm_param_should_be_case_sensitive(
         self, jws: PyJWS, payload: bytes
