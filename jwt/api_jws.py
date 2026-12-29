@@ -32,6 +32,8 @@ _ALGORITHM_UNSET = object()
 
 def _reject_json_constant(value: str) -> Any:
     raise ValueError(f"Invalid JSON constant: {value}")
+
+
 _BASE64URL_ALPHABET = (
     b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
 )
