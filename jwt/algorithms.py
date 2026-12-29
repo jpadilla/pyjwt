@@ -376,8 +376,10 @@ class HMACAlgorithm(Algorithm):
 
         Any other input is used as the secret.
 
-        It does not look for keys wrapped in, or mixed with, other bytes. To
-        use bytes as a secret with no detection at all, declare them with
+        It does not look for keys wrapped in, or mixed with, other bytes.
+        It is a best-effort guard, not a security boundary: bind a key to
+        its algorithm with :class:`jwt.Key` instead. To use bytes as a
+        secret with no detection at all, declare them with
         :meth:`jwt.Key.from_secret`.
 
         :raises InvalidKeyError: if the key is empty, or looks like an

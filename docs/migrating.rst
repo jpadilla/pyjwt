@@ -133,6 +133,8 @@ After:
 object of the right family. Load each key once, when your application starts,
 and reuse it.
 
+.. _one-key-several-algorithms:
+
 One key for several algorithms
 ------------------------------
 

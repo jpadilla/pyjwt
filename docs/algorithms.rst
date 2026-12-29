@@ -97,14 +97,21 @@ secret, even if some key or certificate loader would accept it.
   with ``[`` and has a ``"kty"`` member.
 
 The check does not look for keys wrapped in, or mixed with, other bytes.
-``jwt.Key.load(secret, "HS256")`` makes this check. Passing a ``str`` or
-``bytes`` key to ``jwt.encode()`` or ``jwt.decode()`` is deprecated and will
-raise ``TypeError`` in PyJWT 3: use a :class:`jwt.Key`, which says what the
-key is and binds it to one algorithm (see :ref:`loading-keys-explicitly` and
-:doc:`migrating`). Decoding with such a key and an ``algorithms`` list that
-mixes HMAC with asymmetric algorithms emits
-:class:`~jwt.warnings.InsecureAlgorithmsWarning`, because the token's ``alg``
-header would choose how the key is used.
+``jwt.Key.load(secret, "HS256")`` makes this check too. It is a best-effort
+guard against mistakes, not a security boundary: key material can be written
+in more ways than any list covers, and PyJWT does not extend the list for
+each new one. What protects you is binding the key to its algorithm. A
+:class:`jwt.Key` refuses every algorithm but its own, so a
+``Key.load(public_key, "RS256")`` is never used as an HMAC secret, however
+its bytes look. Passing a ``str`` or ``bytes`` key to ``jwt.encode()`` or
+``jwt.decode()`` is deprecated and will raise ``TypeError`` in PyJWT 3: use
+a :class:`jwt.Key`, which says what the key is and binds it to one algorithm
+(see :ref:`loading-keys-explicitly` and :doc:`migrating`). Decoding with
+such a key and an ``algorithms`` list that mixes HMAC with asymmetric
+algorithms emits :class:`~jwt.warnings.InsecureAlgorithmsWarning`, because
+the token's ``alg`` header would choose how the key is used. To accept
+several algorithms, make one ``Key`` per algorithm instead (see
+:ref:`one-key-several-algorithms`).
 
 Specifying an Algorithm
 -----------------------

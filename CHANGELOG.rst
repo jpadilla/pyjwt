@@ -121,6 +121,10 @@ Fixed
 Changed
 ~~~~~~~
 
+- The docs now say that the check for key material passed as an HMAC
+  secret is a best-effort guard, not a security boundary, and that binding
+  the key to its algorithm with ``jwt.Key``, one ``Key`` per algorithm, is
+  what prevents algorithm confusion.
 - RSA private JWKs must now include ``p``, ``q``, ``dp``, ``dq`` and ``qi``.
   ``RSAAlgorithm.from_jwk`` used to accept a private JWK with only ``n``,
   ``e`` and ``d`` and search for ``p`` and ``q``, a search whose run time the
