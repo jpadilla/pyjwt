@@ -215,6 +215,22 @@ class TestJWS:
             jws.decode(msg, algorithms=["none"])
         assert str(context.value) == "Signature verification failed"
 
+    @pytest.mark.parametrize("alg", ["", None, 0, False, 123])
+    def test_encode_rejects_invalid_headers_alg(
+        self, jws: PyJWS, payload: bytes, alg: object
+    ) -> None:
+        with pytest.raises(InvalidTokenError) as context:
+            jws.encode(
+                payload,
+                "secret",
+                algorithm="HS256",
+                headers={"alg": alg},
+            )
+
+        assert str(context.value) == (
+            "Algorithm header parameter must be a non-empty string"
+        )
+
     @crypto_required
     def test_encode_with_headers_alg_es256(self, jws: PyJWS, payload: bytes) -> None:
         with open(key_path("testkey_ec.priv"), "rb") as ec_priv_file:
