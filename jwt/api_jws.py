@@ -451,6 +451,16 @@ class PyJWS:
     def _validate_headers(
         self, headers: dict[str, Any], *, encoding: bool = False
     ) -> None:
+        if encoding and "alg" in headers:
+            # A falsy "alg" in headers would otherwise be copied into the
+            # token header while the payload is signed with the algorithm
+            # parameter (or the default), producing a token whose header
+            # does not name the algorithm that actually signed it.
+            alg = headers["alg"]
+            if not isinstance(alg, str) or not alg:
+                raise InvalidTokenError(
+                    "Algorithm header parameter must be a non-empty string"
+                )
         if "kid" in headers:
             self._validate_kid(headers["kid"])
         if not encoding and "crit" in headers:
