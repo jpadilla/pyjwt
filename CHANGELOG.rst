@@ -84,6 +84,14 @@ Fixed
   read, so it raises ``TypeError`` even when the claim is missing or not a
   ``str``.
 
+- Compare an ``audience`` that is not a ``str``, list, tuple, set or dict
+  but equals its own ``str()``, such as a ``collections.UserString`` or a
+  lazy string, as one audience, that text. It was iterated as a sequence of
+  audiences, which for a ``UserString`` or a lazy string yields characters,
+  so its exact value did not match. With ``strict_aud`` such an audience
+  used to fail every token; it now matches its exact value. Any other
+  iterable is still iterated.
+
 - Raise ``InvalidKeyError`` instead of leaking ``cryptography``'s bare
   ``ValueError``, ``UnsupportedAlgorithm`` or ``UnicodeDecodeError`` when an
   EC or OKP key cannot be parsed, so that catching ``jwt.PyJWTError`` around

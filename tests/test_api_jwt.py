@@ -1287,6 +1287,85 @@ class TestJWT:
         ):
             jwt._validate_iss(payload, issuer=issuer)
 
+    @string_like
+    def test_decode_with_string_like_audience_matches_exactly(
+        self, jwt: PyJWT, make: Any
+    ) -> None:
+        audience = make("https://api.example")
+        for aud in ("h", ["h"], "https://api"):
+            token = jwt.encode({"aud": aud}, SECRET)
+            with pytest.raises(InvalidAudienceError):
+                jwt.decode(token, SECRET, audience=audience)
+
+        for aud in ("https://api.example", ["urn:other", "https://api.example"]):
+            token = jwt.encode({"aud": aud}, SECRET)
+            jwt.decode(token, SECRET, audience=audience)
+
+        token = jwt.encode({"aud": "https://api.example"}, SECRET)
+        jwt.decode(token, SECRET, audience=audience, options={"strict_aud": True})
+
+    def test_decode_compares_an_always_equal_audience_as_its_text(
+        self, jwt: PyJWT
+    ) -> None:
+        audience: Any = AlwaysEqual("https://api.example")
+        for aud in ("urn:other", ["urn:other"]):
+            token = jwt.encode({"aud": aud}, SECRET)
+            with pytest.raises(InvalidAudienceError):
+                jwt.decode(token, SECRET, audience=audience)
+        token = jwt.encode({"aud": "https://api.example"}, SECRET)
+        jwt.decode(token, SECRET, audience=audience)
+        jwt.decode(token, SECRET, audience=audience, options={"strict_aud": True})
+
+    @not_string_like
+    def test_decode_iterates_an_audience_unless_equal_to_its_str(
+        self, jwt: PyJWT, cls: Any
+    ) -> None:
+        audience = cls("urn:text", "urn:member")
+        token = jwt.encode({"aud": "urn:member"}, SECRET)
+        jwt.decode(token, SECRET, audience=audience)
+        token = jwt.encode({"aud": "urn:text"}, SECRET)
+        with pytest.raises(InvalidAudienceError):
+            jwt.decode(token, SECRET, audience=audience)
+
+    def test_decode_iterates_a_null_object_audience(self, jwt: PyJWT) -> None:
+        audience: Any = NullObject()
+        token = jwt.encode({"aud": [""]}, SECRET)
+        with pytest.raises(InvalidAudienceError):
+            jwt.decode(token, SECRET, audience=audience)
+
+    def test_decode_leaves_a_key_creating_audience_mapping_unchanged(
+        self, jwt: PyJWT
+    ) -> None:
+        for aud in ("casefold", ["casefold"]):
+            token = jwt.encode({"aud": aud}, SECRET)
+            for keys in ([], ["urn:expected"]):
+                audience = KeyCreatingMapping(dict, dict.fromkeys(keys, {}))
+                with pytest.raises(InvalidAudienceError):
+                    jwt.decode(token, SECRET, audience=audience)
+                assert sorted(audience) == keys
+
+    def test_decode_never_calls_str_or_eq_on_an_audience_collection(
+        self, jwt: PyJWT
+    ) -> None:
+        token = jwt.encode({"aud": "urn:expected"}, SECRET)
+        other = jwt.encode({"aud": "urn:other"}, SECRET)
+        for audience in recording_collections("urn:expected"):
+            jwt.decode(token, SECRET, audience=audience)
+            with pytest.raises(InvalidAudienceError):
+                jwt.decode(other, SECRET, audience=audience)
+            assert audience.calls == []
+
+    def test_decode_with_str_enum_class_audience_checks_each_member(
+        self, jwt: PyJWT
+    ) -> None:
+        class Audiences(str, Enum):
+            API = "https://api.example"
+            OTHER = "urn:other"
+
+        audience: Any = Audiences
+        token = jwt.encode({"aud": "urn:other"}, SECRET)
+        jwt.decode(token, SECRET, audience=audience)
+
     def test_validate_iss_with_set_and_mapping_does_not_warn(self, jwt: PyJWT) -> None:
         payload = {"iss": "urn:expected"}
         for issuer in (

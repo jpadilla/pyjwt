@@ -251,7 +251,10 @@ class PyJWT:
         :param jwt.types.Options options: extended decoding and validation options
             Refer to :py:class:`jwt.types.Options` for more information.
 
-        :param audience: optional, the value for ``verify_aud`` check
+        :param audience: optional, the value for ``verify_aud`` check. A
+            value that is not a ``str``, list, tuple, set or dict but equals
+            its own ``str()``, such as a ``collections.UserString``, is
+            compared as that text, as one audience.
         :type audience: str or typing.Iterable[str] or None
         :param issuer: optional, the value for ``verify_iss`` check: a
             ``str``, which the ``iss`` claim must equal, or a list, tuple, set
@@ -404,7 +407,10 @@ class PyJWT:
         :param jwt.types.Options options: extended decoding and validation options
             Refer to :py:class:`jwt.types.Options` for more information.
 
-        :param audience: optional, the value for ``verify_aud`` check
+        :param audience: optional, the value for ``verify_aud`` check. A
+            value that is not a ``str``, list, tuple, set or dict but equals
+            its own ``str()``, such as a ``collections.UserString``, is
+            compared as that text, as one audience.
         :type audience: str or typing.Iterable[str] or None
         :param subject: optional, the value for ``verify_sub`` check
         :type subject: str or None
@@ -591,6 +597,12 @@ class PyJWT:
             # Application specified an audience, but it could not be
             # verified since the token does not contain a claim.
             raise MissingRequiredClaimError("aud")
+
+        text = str_like_text(audience)
+        if text is not None:
+            # A UserString or a lazy string iterates by character, so compare
+            # the text as one audience.
+            audience = text
 
         audience_claims = payload["aud"]
 
