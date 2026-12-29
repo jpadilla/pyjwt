@@ -1,4 +1,6 @@
 import base64
+import hashlib
+import hmac
 import json
 import time
 from calendar import timegm
@@ -26,7 +28,7 @@ from jwt.exceptions import (
     InvalidSubjectError,
     MissingRequiredClaimError,
 )
-from jwt.utils import base64url_decode
+from jwt.utils import base64url_decode, base64url_encode
 from jwt.warnings import RemovedInPyjwt3Warning
 
 from .utils import crypto_required, key_path, utc_timestamp
@@ -41,6 +43,14 @@ def jwt() -> PyJWT:
 def payload() -> dict[str, object]:
     """Creates a sample JWT claimset for use as a payload during tests"""
     return {"iss": "jeff", "exp": utc_timestamp() + 15, "claim": "insanity"}
+
+
+def _hs256_token(payload: bytes) -> str:
+    header = base64url_encode(b'{"alg":"HS256","typ":"JWT"}')
+    body = base64url_encode(payload)
+    signing_input = header + b"." + body
+    signature = hmac.new(b"secret", signing_input, hashlib.sha256).digest()
+    return (signing_input + b"." + base64url_encode(signature)).decode()
 
 
 class TestJWT:
@@ -278,6 +288,26 @@ class TestJWT:
                 lambda t=t: jwt.encode(t, "secret", algorithm="HS256"),
             )
 
+    def test_encode_rejects_non_finite_float_claims(self, jwt: PyJWT) -> None:
+        for value in (float("nan"), float("inf"), float("-inf")):
+            with pytest.raises(ValueError, match="Out of range float values"):
+                jwt.encode({"sub": "ada", "score": value}, "secret", algorithm="HS256")
+
+    def test_encode_rejects_non_finite_header_values(self, jwt: PyJWT) -> None:
+        with pytest.raises(ValueError, match="Out of range float values"):
+            jwt.encode(
+                {"sub": "ada"},
+                "secret",
+                algorithm="HS256",
+                headers={"score": float("nan")},
+            )
+
+    def test_decode_rejects_non_finite_payload_constants(self, jwt: PyJWT) -> None:
+        for constant in ("NaN", "Infinity", "-Infinity"):
+            token = _hs256_token(f'{{"sub":"ada","score":{constant}}}'.encode())
+            with pytest.raises(DecodeError, match="Invalid payload string"):
+                jwt.decode(token, "secret", algorithms=["HS256"])
+
     def test_encode_with_non_str_iss(self, jwt: PyJWT) -> None:
         """Regression test for Issue #1039."""
         with pytest.raises(TypeError):
@@ -369,7 +399,7 @@ class TestJWT:
             jwt.decode(example_jwt, "secret", algorithms=["HS256"])
 
     @pytest.mark.parametrize("claim", ["exp", "nbf", "iat"])
-    @pytest.mark.parametrize("value", [[1], {"a": 1}, None, float("inf")])
+    @pytest.mark.parametrize("value", [[1], {"a": 1}, None, "inf"])
     def test_decode_raises_clean_error_if_claim_is_non_numeric_type(
         self, jwt: PyJWT, claim: str, value: object
     ) -> None:
