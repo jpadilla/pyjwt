@@ -10,6 +10,13 @@ This project adheres to `Semantic Versioning <https://semver.org/>`__.
 Fixed
 ~~~~~
 
+- Reject a ``b64`` protected header parameter that is not a JSON boolean.
+  RFC 7797 Section 3 defines the value as a boolean, but anything other than
+  ``false`` was read as the default ``true``, so a token could declare ``b64``
+  critical and still be verified with that parameter unprocessed. Decoding,
+  ``get_unverified_header()`` and ``encode()`` now raise ``InvalidTokenError``
+  for such a header. A ``b64`` of ``true`` or ``false`` behaves as before.
+
 - Raise ``InvalidKeyError`` instead of leaking ``cryptography``'s bare
   ``ValueError``, ``UnsupportedAlgorithm`` or ``UnicodeDecodeError`` when an
   EC or OKP key cannot be parsed, so that catching ``jwt.PyJWTError`` around

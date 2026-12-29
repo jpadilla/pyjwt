@@ -453,12 +453,24 @@ class PyJWS:
     ) -> None:
         if "kid" in headers:
             self._validate_kid(headers["kid"])
+        if "b64" in headers:
+            self._validate_b64(headers["b64"])
         if not encoding and "crit" in headers:
             self._validate_crit(headers)
 
     def _validate_kid(self, kid: Any) -> None:
         if not isinstance(kid, str):
             raise InvalidTokenError("Key ID header parameter must be a string")
+
+    def _validate_b64(self, b64: Any) -> None:
+        # RFC 7797 §3: the "b64" value is a JSON boolean. Treating any other
+        # value as the default of true reads the payload the opposite way
+        # round from a recipient that honours it, the "NDA1" versus "405"
+        # confusion of RFC 7797 §8. "b64" is in _supported_crit, so a token
+        # may declare it critical, and RFC 7515 §4.1.11 then leaves no room
+        # to accept a value we did not process.
+        if not isinstance(b64, bool):
+            raise InvalidTokenError("Invalid 'b64' header: must be a boolean")
 
     def _validate_crit(self, headers: dict[str, Any]) -> None:
         crit = headers["crit"]
