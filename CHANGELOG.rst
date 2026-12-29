@@ -58,9 +58,31 @@ Deprecated
   an iterator or an object with only ``__contains__``, emits
   ``RemovedInPyjwt3Warning``. PyJWT 3 will raise ``TypeError`` instead.
   Lists, tuples, sets and other collections are unaffected.
+- Passing ``issuer`` that is not a ``str`` or a list, tuple, set or dict
+  (any ``collections.abc.Set`` or ``Mapping``), such as a ``deque``, a
+  generator or a ``collections.UserString``, emits
+  ``RemovedInPyjwt3Warning``. PyJWT 3 will raise ``TypeError`` instead.
+  Such an issuer is checked as before, unless it equals its own ``str()``
+  (see Fixed).
 
 Fixed
 ~~~~~
+
+- Compare an ``issuer`` that is not a ``str``, list, tuple, set or dict but
+  equals its own ``str()``, such as a ``collections.UserString`` or a lazy
+  string, with the ``iss`` claim as that text. It was tested with ``in``,
+  which for a ``UserString`` or a lazy string is a substring test. Such an
+  issuer also emits ``RemovedInPyjwt3Warning``; pass a ``str``. Any other
+  object is still tested with ``in``.
+
+- Raise ``TypeError`` instead of ``InvalidIssuerError`` for an ``issuer``
+  that is neither a container nor an iterable, such as an ``int``, and for
+  one whose ``in`` test raises ``TypeError``, such as ``bytes``. An ``int``
+  or ``bytes`` issuer never matched a token. An object that supports ``in``
+  only through ``__getitem__`` now raises ``TypeError`` too. The check that
+  ``issuer`` is a container or an iterable runs before the ``iss`` claim is
+  read, so it raises ``TypeError`` even when the claim is missing or not a
+  ``str``.
 
 - Raise ``InvalidKeyError`` instead of leaking ``cryptography``'s bare
   ``ValueError``, ``UnsupportedAlgorithm`` or ``UnicodeDecodeError`` when an

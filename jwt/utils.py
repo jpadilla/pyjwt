@@ -1,6 +1,8 @@
 import base64
 import binascii
 import re
+from collections.abc import Mapping
+from collections.abc import Set as AbstractSet
 from typing import Any, Optional, Union
 
 try:
@@ -166,3 +168,25 @@ _SSH_KEY_FORMATS = (
 
 def is_ssh_key(key: bytes) -> bool:
     return key.startswith(_SSH_KEY_FORMATS)
+
+
+# Never string-like, so never passed to str() or ==. The ``in`` test and
+# iteration of these collections see their members. bytes never equal their
+# str(), and both warn under ``python -b``.
+_NOT_STR_LIKE = (str, bytes, bytearray, list, tuple, AbstractSet, Mapping)
+
+
+def str_like_text(value: object) -> Optional[str]:
+    """``str(value)`` if ``value`` is string-like: not a ``str``, ``bytes``,
+    list, tuple, set or mapping, and equal to its own ``str()``, as a
+    ``collections.UserString`` or a lazy string is. ``None`` for any other
+    value, also when ``str()`` or ``==`` raises. ``in`` on a ``UserString``
+    or a lazy string is a substring test, and iterating one yields
+    characters."""
+    if isinstance(value, _NOT_STR_LIKE):
+        return None
+    try:
+        text = str(value)
+        return text if value == text else None
+    except Exception:
+        return None

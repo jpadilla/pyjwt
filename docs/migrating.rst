@@ -32,6 +32,11 @@ What is deprecated
        ``decode`` or ``PyJWS()``
      - ``RemovedInPyjwt3Warning``
      - A list: ``algorithms=["HS256"]``
+   * - ``issuer`` given as anything other than a ``str`` or a list, tuple,
+       set or dict of ``str``, such as a ``collections.UserString``, a lazy
+       string or a generator
+     - ``RemovedInPyjwt3Warning``
+     - A ``str``, or a list: ``issuer=["urn:a", "urn:b"]``
 
 PyJWT 3 raises ``TypeError`` for each of these.
 
@@ -178,3 +183,18 @@ disables every algorithm. Pass a list, tuple or set instead:
 .. code-block:: python
 
     claims = jwt.decode(token, key, algorithms=["ES256K"])
+
+``issuer`` as a ``str`` or a collection
+---------------------------------------
+
+A ``str`` ``issuer`` must equal the token's ``iss`` claim. For any other
+value PyJWT checks ``iss in issuer``, which is exact membership only for a
+list, tuple, set or dict. For a ``collections.UserString`` or a lazy string
+it would be a substring test, so PyJWT 2 compares another object that equals
+its own ``str()``, as these do, as that text and warns. Any other value is
+still checked with ``in``, and warns. Pass ``str(issuer)``, or a list,
+tuple, set or dict of ``str``:
+
+.. code-block:: python
+
+    claims = jwt.decode(token, key, issuer=["urn:a", "urn:b"])

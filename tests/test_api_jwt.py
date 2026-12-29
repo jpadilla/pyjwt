@@ -1,10 +1,14 @@
 import base64
 import json
+import sys
 import time
 from calendar import timegm
+from collections import UserString, deque
 from collections.abc import Iterator, MutableMapping
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
+from enum import Enum
+from typing import Any
 from unittest import mock
 
 import pytest
@@ -30,10 +34,28 @@ from jwt.exceptions import (
 from jwt.utils import base64url_decode, base64url_encode
 from jwt.warnings import RemovedInPyjwt3Warning
 
-from .utils import crypto_required, key_path, utc_timestamp
+from .utils import (
+    AlwaysEqual,
+    KeyCreatingMapping,
+    NullObject,
+    crypto_required,
+    key_path,
+    not_string_like,
+    recording_collections,
+    string_like,
+    utc_timestamp,
+)
 
 SECRET = pyjwt.Key.from_secret("secret", "HS256")
 LONG_SECRET = pyjwt.Key.from_secret("a" * 32, "HS256")
+
+
+class AttrDict(dict[str, Any]):
+    """A dict that reads its keys as attributes, so a missing attribute raises
+    ``KeyError``, not ``AttributeError``."""
+
+    def __getattr__(self, name: str) -> Any:
+        return self[name]
 
 
 @pytest.fixture
@@ -1265,6 +1287,139 @@ class TestJWT:
         ):
             jwt._validate_iss(payload, issuer=issuer)
 
+    def test_validate_iss_with_set_and_mapping_does_not_warn(self, jwt: PyJWT) -> None:
+        payload = {"iss": "urn:expected"}
+        for issuer in (
+            frozenset({"urn:expected"}),
+            {"urn:expected": "config"},
+            {"urn:expected": "config"}.keys(),
+            AttrDict({"urn:expected": "config"}),
+        ):
+            jwt._validate_iss(payload, issuer=issuer)
+        with pytest.raises(InvalidIssuerError):
+            jwt._validate_iss({"iss": "urn:"}, issuer={"urn:expected": "config"})
+
+    @string_like
+    def test_validate_iss_with_string_like_matches_exactly(
+        self, jwt: PyJWT, make: Any
+    ) -> None:
+        issuer = make("https://issuer.example")
+        assert "issuer" in issuer
+        warning = f"not {type(issuer).__name__}"
+        for partial in ("", "issuer", "https://issuer.example/"):
+            with (
+                pytest.warns(RemovedInPyjwt3Warning, match=warning),
+                pytest.raises(InvalidIssuerError, match="Invalid issuer"),
+            ):
+                jwt._validate_iss({"iss": partial}, issuer=issuer)
+        with pytest.warns(RemovedInPyjwt3Warning, match=warning):
+            jwt._validate_iss({"iss": "https://issuer.example"}, issuer=issuer)
+
+    def test_validate_iss_compares_an_always_equal_issuer_as_its_text(
+        self, jwt: PyJWT
+    ) -> None:
+        issuer: Any = AlwaysEqual("urn:expected")
+        with (
+            pytest.warns(RemovedInPyjwt3Warning, match="not AlwaysEqual"),
+            pytest.raises(InvalidIssuerError, match="Invalid issuer"),
+        ):
+            jwt._validate_iss({"iss": "urn:other"}, issuer=issuer)
+        with pytest.warns(RemovedInPyjwt3Warning, match="not AlwaysEqual"):
+            jwt._validate_iss({"iss": "urn:expected"}, issuer=issuer)
+
+    @not_string_like
+    def test_validate_iss_checks_membership_unless_equal_to_its_str(
+        self, jwt: PyJWT, cls: Any
+    ) -> None:
+        issuer = cls("urn:text", "urn:member")
+        warning = f"not {cls.__name__}"
+        with pytest.warns(RemovedInPyjwt3Warning, match=warning):
+            jwt._validate_iss({"iss": "urn:member"}, issuer=issuer)
+        with (
+            pytest.warns(RemovedInPyjwt3Warning, match=warning),
+            pytest.raises(InvalidIssuerError, match="Invalid issuer"),
+        ):
+            jwt._validate_iss({"iss": "urn:text"}, issuer=issuer)
+
+    def test_validate_iss_with_null_object_checks_membership(self, jwt: PyJWT) -> None:
+        issuer: Any = NullObject()
+        with (
+            pytest.warns(RemovedInPyjwt3Warning, match="not NullObject"),
+            pytest.raises(InvalidIssuerError, match="Invalid issuer"),
+        ):
+            jwt._validate_iss({"iss": ""}, issuer=issuer)
+
+    def test_decode_leaves_a_key_creating_issuer_mapping_unchanged(
+        self, jwt: PyJWT
+    ) -> None:
+        token = jwt.encode({"iss": "casefold"}, SECRET)
+        for keys in ([], ["urn:expected"]):
+            issuer = KeyCreatingMapping(dict, dict.fromkeys(keys, {}))
+            with pytest.raises(InvalidIssuerError, match="Invalid issuer"):
+                jwt.decode(token, SECRET, issuer=issuer)
+            assert sorted(issuer) == keys
+
+    def test_validate_iss_never_calls_str_or_eq_on_a_collection(
+        self, jwt: PyJWT
+    ) -> None:
+        for issuer in recording_collections("urn:expected"):
+            jwt._validate_iss({"iss": "urn:expected"}, issuer=issuer)
+            with pytest.raises(InvalidIssuerError, match="Invalid issuer"):
+                jwt._validate_iss({"iss": "urn:other"}, issuer=issuer)
+            assert issuer.calls == []
+
+    @pytest.mark.skipif(
+        sys.version_info < (3, 12),
+        reason="Before 3.12 `in` on an Enum class raises TypeError for a str",
+    )
+    def test_validate_iss_with_str_enum_class_checks_membership(
+        self, jwt: PyJWT
+    ) -> None:
+        class Issuers(str, Enum):
+            EXPECTED = "urn:expected"
+
+        issuer: Any = Issuers
+        with pytest.warns(RemovedInPyjwt3Warning, match="not EnumType"):
+            jwt._validate_iss({"iss": "urn:expected"}, issuer=issuer)
+
+    def test_decode_with_user_string_issuer_matches_exactly(self, jwt: PyJWT) -> None:
+        token = jwt.encode({"iss": "issuer"}, SECRET)
+        with (
+            pytest.warns(RemovedInPyjwt3Warning, match="not UserString") as record,
+            pytest.raises(InvalidIssuerError),
+        ):
+            jwt.decode(token, SECRET, issuer=UserString("https://issuer.example"))  # type: ignore[arg-type]
+        [deprecation] = [
+            w for w in record if issubclass(w.category, RemovedInPyjwt3Warning)
+        ]
+        assert deprecation.filename == __file__
+
+    def test_validate_iss_with_other_container_warns(self, jwt: PyJWT) -> None:
+        payload = {"iss": "urn:expected"}
+        with pytest.warns(RemovedInPyjwt3Warning, match="not deque"):
+            jwt._validate_iss(payload, issuer=deque(["urn:expected"]))
+        with (
+            pytest.warns(RemovedInPyjwt3Warning, match="not deque"),
+            pytest.raises(InvalidIssuerError, match="Invalid issuer"),
+        ):
+            jwt._validate_iss(payload, issuer=deque(["urn:other"]))
+        with pytest.warns(RemovedInPyjwt3Warning, match="not generator"):
+            jwt._validate_iss(payload, issuer=(i for i in ["urn:expected"]))  # type: ignore[arg-type]
+
+    def test_validate_iss_warns_before_checking_the_claim(self, jwt: PyJWT) -> None:
+        with (
+            pytest.warns(RemovedInPyjwt3Warning, match="not UserString"),
+            pytest.raises(MissingRequiredClaimError),
+        ):
+            jwt._validate_iss({}, issuer=UserString("urn:expected"))  # type: ignore[arg-type]
+
+    def test_validate_iss_with_bytes_issuer_raises_type_error(self, jwt: PyJWT) -> None:
+        with (
+            pytest.warns(RemovedInPyjwt3Warning, match="not bytes"),
+            pytest.raises(TypeError, match="issuer must be a str"),
+        ):
+            jwt._validate_iss({"iss": "urn:expected"}, issuer=b"urn:expected")  # type: ignore[arg-type]
+
     def test_validate_iss_with_non_str(self, jwt: PyJWT) -> None:
         """Regression test for #1039"""
         payload = {
@@ -1273,16 +1428,15 @@ class TestJWT:
         with pytest.raises(InvalidIssuerError):
             jwt._validate_iss(payload, issuer="123")
 
-    def test_validate_iss_with_non_str_issuer(self, jwt: PyJWT) -> None:
-        """Regression test for #1039"""
-        payload = {
-            "iss": "123",
-        }
-        with pytest.raises(InvalidIssuerError):
-            jwt._validate_iss(
-                payload,
-                issuer=123,  # type: ignore[arg-type]
-            )
+    def test_validate_iss_with_non_container_issuer_raises_type_error(
+        self, jwt: PyJWT
+    ) -> None:
+        for payload in ({"iss": "123"}, {}):
+            with pytest.raises(TypeError, match="issuer must be a str"):
+                jwt._validate_iss(
+                    payload,
+                    issuer=123,  # type: ignore[arg-type]
+                )
 
     # -------------------- Crit Header Tests --------------------
 

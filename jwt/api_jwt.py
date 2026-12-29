@@ -4,11 +4,12 @@ import json
 import os
 import warnings
 from calendar import timegm
-from collections.abc import Container, Iterable, Sequence
+from collections.abc import Container, Iterable, Mapping, Sequence
+from collections.abc import Set as AbstractSet
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any, Union, cast
 
-from .api_jws import PyJWS, _ALGORITHM_UNSET, _jws_global_obj
+from .api_jws import PyJWS, _ALGORITHM_UNSET, _caller_stacklevel, _jws_global_obj
 from .exceptions import (
     DecodeError,
     ExpiredSignatureError,
@@ -20,6 +21,7 @@ from .exceptions import (
     InvalidSubjectError,
     MissingRequiredClaimError,
 )
+from .utils import str_like_text
 from .warnings import RemovedInPyjwt3Warning
 
 if TYPE_CHECKING or bool(os.getenv("SPHINX_BUILD", "")):
@@ -251,7 +253,12 @@ class PyJWT:
 
         :param audience: optional, the value for ``verify_aud`` check
         :type audience: str or typing.Iterable[str] or None
-        :param issuer: optional, the value for ``verify_iss`` check
+        :param issuer: optional, the value for ``verify_iss`` check: a
+            ``str``, which the ``iss`` claim must equal, or a list, tuple, set
+            or dict of ``str``, which must contain it. Other types are
+            deprecated and emit :class:`~jwt.warnings.RemovedInPyjwt3Warning`;
+            one that equals its own ``str()``, such as a
+            ``collections.UserString``, is compared as that text.
         :type issuer: str or typing.Container[str] or None
         :param leeway: a time margin in seconds for the expiration check
         :type leeway: float or datetime.timedelta
@@ -401,7 +408,12 @@ class PyJWT:
         :type audience: str or typing.Iterable[str] or None
         :param subject: optional, the value for ``verify_sub`` check
         :type subject: str or None
-        :param issuer: optional, the value for ``verify_iss`` check
+        :param issuer: optional, the value for ``verify_iss`` check: a
+            ``str``, which the ``iss`` claim must equal, or a list, tuple, set
+            or dict of ``str``, which must contain it. Other types are
+            deprecated and emit :class:`~jwt.warnings.RemovedInPyjwt3Warning`;
+            one that equals its own ``str()``, such as a
+            ``collections.UserString``, is compared as that text.
         :type issuer: str or typing.Container[str] or None
         :param leeway: a time margin in seconds for the expiration check
         :type leeway: float or datetime.timedelta
@@ -617,6 +629,17 @@ class PyJWT:
         if issuer is None:
             return
 
+        text = str_like_text(issuer)
+        if text is not None:
+            # ``in`` on a UserString or a lazy string is a substring test, so
+            # compare the text.
+            _warn_issuer_type(issuer)
+            issuer = text
+        elif not isinstance(issuer, (str, *_ISSUER_COLLECTIONS)):
+            if not isinstance(issuer, (Container, Iterable)):
+                raise TypeError(_ISSUER_TYPE_ERROR)
+            _warn_issuer_type(issuer)
+
         if "iss" not in payload:
             raise MissingRequiredClaimError("iss")
 
@@ -627,14 +650,33 @@ class PyJWT:
         if isinstance(issuer, str):
             if iss != issuer:
                 raise InvalidIssuerError("Invalid issuer")
-        else:
-            try:
-                if iss not in issuer:
-                    raise InvalidIssuerError("Invalid issuer")
-            except TypeError:
-                raise InvalidIssuerError(
-                    'Issuer param must be "str" or "Container[str]"'
-                ) from None
+            return
+
+        try:
+            found = iss in issuer
+        except TypeError:
+            raise TypeError(_ISSUER_TYPE_ERROR) from None
+        if not found:
+            raise InvalidIssuerError("Invalid issuer")
+
+
+# The issuer types whose ``in`` test is exact membership. PyJWT 3 accepts only
+# these and ``str``.
+_ISSUER_COLLECTIONS = (list, tuple, AbstractSet, Mapping)
+
+_ISSUER_TYPE_ERROR = "issuer must be a str, or a list, tuple, set or dict of str"
+
+
+def _warn_issuer_type(issuer: object) -> None:
+    # PyJWT 3 raises TypeError here instead. The message names only the type,
+    # never the caller's value.
+    warnings.warn(
+        "issuer should be a str, or a list, tuple, set or dict of str, not "
+        f"{type(issuer).__name__}. Passing other types is deprecated and will "
+        "raise TypeError in PyJWT 3.",
+        RemovedInPyjwt3Warning,
+        stacklevel=_caller_stacklevel(),
+    )
 
 
 _jwt_global_obj = PyJWT()
