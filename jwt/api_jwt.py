@@ -39,6 +39,10 @@ if TYPE_CHECKING or bool(os.getenv("SPHINX_BUILD", "")):
     AllowedPublicKeyTypes: TypeAlias = Union[AllowedPublicKeys, PyJWK, str, bytes]
 
 
+def _reject_non_json_constant(value: str) -> Any:
+    raise ValueError(f"Invalid JSON constant: {value}")
+
+
 class PyJWT:
     def __init__(self, options: Options | None = None) -> None:
         self.options: FullOptions
@@ -171,6 +175,10 @@ class PyJWT:
             payload,
             separators=(",", ":"),
             cls=json_encoder,
+            # NaN/Infinity are not valid JSON (RFC 8259 section 6), so a
+            # claim holding one must fail here instead of producing a
+            # token other JWT libraries reject.
+            allow_nan=False,
         ).encode("utf-8")
 
     def decode_complete(
@@ -295,7 +303,9 @@ class PyJWT:
         payloads.
         """
         try:
-            payload: dict[str, Any] = json.loads(decoded["payload"])
+            payload: dict[str, Any] = json.loads(
+                decoded["payload"], parse_constant=_reject_non_json_constant
+            )
         except (ValueError, RecursionError) as e:
             raise DecodeError(f"Invalid payload string: {e}") from e
         if not isinstance(payload, dict):
