@@ -94,6 +94,18 @@ Fixed
   used to fail every token; it now matches its exact value. Any other
   iterable is still iterated.
 
+- ``PyJWKClient`` lookups of keys in the cached JWK Set no longer wait for
+  a refresh. Since 2.14.0, a refresh for an unknown ``kid`` held the
+  client's lock while it fetched, so every other lookup waited for the
+  request, including lookups of keys that were already cached. While the
+  endpoint hung, each waiting lookup for an unknown ``kid`` then made its
+  own request. Lookups for an unknown ``kid`` that wait for a refresh now
+  use its result instead of fetching again, so a lookup queued behind a
+  failed refresh raises ``PyJWKClientError`` for the missing key. Lookups
+  that wait for the fetch of an empty or expired cache likewise use its
+  result, and raise ``PyJWKClientConnectionError`` when it failed. The
+  refresh cooldown is unchanged: only a successful fetch starts it.
+
 - Raise ``InvalidKeyError`` instead of leaking ``cryptography``'s bare
   ``ValueError``, ``UnsupportedAlgorithm`` or ``UnicodeDecodeError`` when an
   EC or OKP key cannot be parsed, so that catching ``jwt.PyJWTError`` around

@@ -7,6 +7,7 @@ import ssl
 import threading
 import time
 from collections.abc import Iterator
+from concurrent.futures import Future, ThreadPoolExecutor
 from typing import Any, Optional, Union
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest import mock
@@ -1270,3 +1271,293 @@ def test_cache_get_on_an_empty_cache_does_not_ask_is_expired() -> None:
     assert cache.get() is None
     cache.put(OCT_KEY_SET)
     assert cache.get() is not None
+
+
+ROTATED_KID = "ROTATED-KEY-KID"
+CACHED_KID = "k"
+URL = "https://dev-87evx9ru.auth0.com/.well-known/jwks.json"
+
+
+def oct_key_set(*kids: str) -> dict[str, Any]:
+    return {"keys": [{**OCT_KEY_SET["keys"][0], "kid": kid} for kid in kids]}
+
+
+class GatedClient(PyJWKClient):
+    # `fetch_data()` waits for `gate` to open, then returns `response`, or
+    # raises it if it is an exception. `fetches` counts the calls.
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(URL, *args, **kwargs)
+        self.fetches = 0
+        self.fetch_started = threading.Event()
+        self.gate = threading.Event()
+        self.gate.set()
+        self.response: object = OCT_KEY_SET
+        self._fetches_lock = threading.Lock()
+
+    def fetch_data(self) -> Any:
+        gate, response = self.gate, self.response
+        with self._fetches_lock:
+            self.fetches += 1
+        self.fetch_started.set()
+        assert gate.wait(timeout=5), "the test never opened the fetch gate"
+        if isinstance(response, BaseException):
+            raise response
+        return copy.deepcopy(response)
+
+    def hold_fetches(self) -> threading.Event:
+        # Make the next fetch wait for the returned gate.
+        self.fetch_started.clear()
+        self.gate = threading.Event()
+        return self.gate
+
+    def open_fetches(self, response: object) -> None:
+        # Later fetches return `response` without waiting.
+        self.response = response
+        self.gate = threading.Event()
+        self.gate.set()
+
+
+class CountingLock:
+    # Wraps the client lock and releases `entered` each time a lookup asks
+    # for it, so a test knows a lookup has queued before it ends a fetch.
+    def __init__(self, lock: Any) -> None:
+        self.lock = lock
+        self.entered = threading.Semaphore(0)
+
+    def __enter__(self) -> None:
+        self.entered.release()
+        self.lock.acquire()
+
+    def __exit__(self, *exc_info: object) -> None:
+        self.lock.release()
+
+
+@contextlib.contextmanager
+def fetch_waiters(client: PyJWKClient) -> Iterator[threading.Semaphore]:
+    lock = CountingLock(client._client_lock)
+    with mock.patch.object(client, "_client_lock", lock):
+        yield lock.entered
+
+
+def start_lookups_behind_a_held_fetch(
+    pool: ThreadPoolExecutor,
+    client: PyJWKClient,
+    joined: threading.Semaphore,
+    kids: list[str],
+) -> list["Future[PyJWK]"]:
+    assert isinstance(client, GatedClient)
+    lookups = [pool.submit(client.get_signing_key, kids[0])]
+    assert client.fetch_started.wait(timeout=5)
+    assert joined.acquire(timeout=5)
+    lookups += [pool.submit(client.get_signing_key, kid) for kid in kids[1:]]
+    for _ in kids[1:]:
+        assert joined.acquire(timeout=5)
+    return lookups
+
+
+def test_cached_kid_lookup_does_not_wait_for_a_refresh() -> None:
+    client = GatedClient(cooldown_duration=0)
+    client.get_jwk_set()
+    gate = client.hold_fetches()
+
+    with ThreadPoolExecutor() as pool:
+        refresh = pool.submit(client.get_signing_key, "UNKNOWN-KID")
+        assert client.fetch_started.wait(timeout=5)
+
+        assert client.get_signing_key(CACHED_KID).key_id == CACHED_KID
+        assert not refresh.done()
+
+        gate.set()
+        with pytest.raises(PyJWKClientError, match="Unable to find"):
+            refresh.result(timeout=5)
+    assert client.fetches == 2
+
+
+def test_concurrent_refreshes_share_one_failed_fetch() -> None:
+    # Lookups that queue while a refresh is in flight use its result
+    # instead of each fetching, even when it fails. A failed fetch doesn't
+    # start the cooldown, so the next lookup fetches again.
+    client = GatedClient(cooldown_duration=30)
+    client.get_jwk_set()
+    client._last_successful_fetch = None
+    gate = client.hold_fetches()
+    client.response = PyJWKClientConnectionError("endpoint unavailable")
+    kids = [f"UNKNOWN-{i}" for i in range(5)]
+
+    with fetch_waiters(client) as joined, ThreadPoolExecutor(6) as pool:
+        lookups = start_lookups_behind_a_held_fetch(pool, client, joined, kids)
+        cached = pool.submit(client.get_signing_key, CACHED_KID)
+        assert cached.result(timeout=5).key_id == CACHED_KID
+        gate.set()
+        errors = [lookup.exception(timeout=5) for lookup in lookups]
+    assert client.fetches == 2
+    assert type(errors[0]) is PyJWKClientConnectionError
+    assert all("Unable to find" in str(error) for error in errors[1:])
+
+    client.open_fetches(oct_key_set(ROTATED_KID))
+    assert client.get_signing_key(ROTATED_KID).key_id == ROTATED_KID
+    assert client.fetches == 3
+
+
+def test_concurrent_refreshes_share_one_successful_fetch() -> None:
+    client = GatedClient(cooldown_duration=0)
+    client.get_jwk_set()
+    gate = client.hold_fetches()
+    client.response = oct_key_set(ROTATED_KID)
+
+    with fetch_waiters(client) as joined, ThreadPoolExecutor(5) as pool:
+        lookups = start_lookups_behind_a_held_fetch(
+            pool, client, joined, [ROTATED_KID] * 5
+        )
+        gate.set()
+        keys = [lookup.result(timeout=5).key_id for lookup in lookups]
+    assert keys == [ROTATED_KID] * 5
+    assert client.fetches == 2
+
+
+def test_lookups_waiting_on_a_refresh_get_keys_through_get_signing_keys() -> None:
+    # A subclass that drops a key in `get_signing_keys()` keeps it out of
+    # lookups that waited on a refresh, as for the lookup that ran it.
+    class DroppingClient(GatedClient):
+        def get_signing_keys(self, refresh: bool = False) -> list[PyJWK]:
+            keys = super().get_signing_keys(refresh)
+            return [key for key in keys if key.key_id != "dropped"]
+
+    client = DroppingClient(cooldown_duration=0)
+    client.get_jwk_set()
+    gate = client.hold_fetches()
+    client.response = oct_key_set(CACHED_KID, "dropped")
+
+    with fetch_waiters(client) as joined, ThreadPoolExecutor(4) as pool:
+        lookups = start_lookups_behind_a_held_fetch(
+            pool, client, joined, ["dropped"] * 4
+        )
+        gate.set()
+        for lookup in lookups:
+            with pytest.raises(PyJWKClientError, match="Unable to find"):
+                lookup.result(timeout=5)
+    assert client.fetches == 2
+
+
+def test_refresh_is_shared_when_get_jwk_set_is_overridden() -> None:
+    # A `get_jwk_set()` override that doesn't call super still makes one
+    # forced refresh for concurrent unknown key IDs, and the refresh starts
+    # the cooldown.
+    class OwnCacheClient(GatedClient):
+        def get_jwk_set(self, refresh: bool = False) -> PyJWKSet:
+            assert self.jwk_set_cache is not None
+            cached = None if refresh else self.jwk_set_cache.get()
+            if cached is not None:
+                return cached
+            jwk_set = PyJWKSet.from_dict(self.fetch_data())
+            self.jwk_set_cache.put(jwk_set)
+            return jwk_set
+
+    client = OwnCacheClient(cooldown_duration=0)
+    client.get_jwk_set()
+    gate = client.hold_fetches()
+    kids = [f"UNKNOWN-{i}" for i in range(5)]
+
+    with fetch_waiters(client) as joined, ThreadPoolExecutor(5) as pool:
+        lookups = start_lookups_behind_a_held_fetch(pool, client, joined, kids)
+        gate.set()
+        for lookup in lookups:
+            with pytest.raises(PyJWKClientError, match="Unable to find"):
+                lookup.result(timeout=5)
+    assert client.fetches == 2
+
+    client.cooldown_duration = 30
+    with pytest.raises(PyJWKClientError, match="Unable to find"):
+        client.get_signing_key("UNKNOWN-AFTER")
+    assert client.fetches == 2
+
+
+def test_get_jwk_set_override_may_call_super_on_another_thread() -> None:
+    # A lookup that needs a fetch holds the client lock while it calls
+    # `get_jwk_set()`. An override that runs super on another thread
+    # doesn't wait for that lock.
+    class WorkerClient(GatedClient):
+        pool = ThreadPoolExecutor(1)
+
+        def get_jwk_set(self, refresh: bool = False) -> PyJWKSet:
+            future = self.pool.submit(super().get_jwk_set, refresh)
+            return future.result(timeout=5)
+
+    client = WorkerClient(cooldown_duration=0)
+    try:
+        assert client.get_signing_key(CACHED_KID).key_id == CACHED_KID
+        with pytest.raises(PyJWKClientError, match="Unable to find"):
+            client.get_signing_key("UNKNOWN-KID")
+    finally:
+        client.pool.shutdown()
+    assert client.fetches == 2
+
+
+def test_lookup_rereads_the_key_set_a_refresh_just_updated() -> None:
+    # If a refresh lands between a lookup's read of the key set and its
+    # cooldown check, the lookup reads the key set again and finds the
+    # rotated key instead of rejecting it.
+    class RacingClient(GatedClient):
+        race = False
+
+        def get_signing_keys(self, refresh: bool = False) -> list[PyJWK]:
+            keys = super().get_signing_keys(refresh)
+            if self.race:
+                self.race = False
+                self.open_fetches(oct_key_set(CACHED_KID, ROTATED_KID))
+                self.get_jwk_set(refresh=True)
+            return keys
+
+    client = RacingClient(cooldown_duration=30)
+    client.get_jwk_set()
+    client.race = True
+    assert client.get_signing_key(ROTATED_KID).key_id == ROTATED_KID
+    assert client.fetches == 2
+
+
+def test_concurrent_lookups_on_an_empty_cache_share_one_fetch() -> None:
+    client = GatedClient()
+    gate = client.hold_fetches()
+
+    with fetch_waiters(client) as joined, ThreadPoolExecutor(5) as pool:
+        lookups = start_lookups_behind_a_held_fetch(
+            pool, client, joined, [CACHED_KID] * 5
+        )
+        gate.set()
+        keys = [lookup.result(timeout=5).key_id for lookup in lookups]
+    assert keys == [CACHED_KID] * 5
+    assert client.fetches == 1
+
+
+def test_concurrent_lookups_on_an_empty_cache_share_one_failed_fetch() -> None:
+    # Lookups that queue behind a failed fetch of an empty cache don't each
+    # fetch again. The next lookup does.
+    client = GatedClient()
+    gate = client.hold_fetches()
+    client.response = PyJWKClientConnectionError("endpoint unavailable")
+
+    with fetch_waiters(client) as joined, ThreadPoolExecutor(5) as pool:
+        lookups = start_lookups_behind_a_held_fetch(
+            pool, client, joined, [CACHED_KID] * 5
+        )
+        gate.set()
+        errors = [lookup.exception(timeout=5) for lookup in lookups]
+    assert client.fetches == 1
+    assert all(type(error) is PyJWKClientConnectionError for error in errors)
+    assert "unavailable" in str(errors[0])
+
+    client.open_fetches(OCT_KEY_SET)
+    assert client.get_signing_key(CACHED_KID).key_id == CACHED_KID
+    assert client.fetches == 2
+
+
+def test_cached_lookup_parses_a_jwk_set_payload_from_a_replacement_cache() -> None:
+    # A replacement `jwk_set_cache` may return the raw payload from `get()`.
+    class PayloadCache(JWKSetCache):
+        def get(self) -> Any:
+            return OCT_KEY_SET
+
+    client = GatedClient()
+    client.jwk_set_cache = PayloadCache(300)
+    assert client.get_signing_key(CACHED_KID).key_id == CACHED_KID
+    assert client.fetches == 0
