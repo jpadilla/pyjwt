@@ -1149,6 +1149,79 @@ class TestJWS:
         with pytest.raises(InvalidTokenError, match="b64.*crit"):
             jws.decode(token, secret, algorithms=["HS256"], detached_payload=payload)
 
+    @pytest.mark.parametrize("b64", [0, 1, None, "false", "true", [], {}])
+    def test_decode_rejects_non_boolean_b64_declared_critical(
+        self, jws: PyJWS, b64: object
+    ) -> None:
+        # RFC 7797 §3 makes "b64" a JSON boolean, and §8 shows what reading a
+        # malformed value as the default true costs: the segment "NDA1" is the
+        # payload itself when b64 is false and the three bytes "405" when it is
+        # true. The token below declares "b64" critical, so RFC 7515 §4.1.11
+        # requires it to be processed or the JWS rejected.
+        secret = "secret"
+        import hashlib as _hashlib
+        import hmac as _hmac
+
+        header_obj = {"alg": "HS256", "b64": b64, "crit": ["b64"]}
+        header_b64 = base64url_encode(
+            json.dumps(header_obj, separators=(",", ":")).encode()
+        )
+        segment = b"NDA1"
+        signing_input = b".".join([header_b64, segment])
+        sig = _hmac.new(secret.encode(), signing_input, _hashlib.sha256).digest()
+        token = b".".join([header_b64, segment, base64url_encode(sig)]).decode()
+
+        with pytest.raises(InvalidTokenError, match="'b64' header: must be a boolean"):
+            jws.decode(token, secret, algorithms=["HS256"])
+
+    @pytest.mark.parametrize("b64", [0, 1, None, "false", "true", [], {}])
+    def test_decode_rejects_non_boolean_b64_without_crit(
+        self, jws: PyJWS, payload: bytes, b64: object
+    ) -> None:
+        secret = "secret"
+        import hashlib as _hashlib
+        import hmac as _hmac
+
+        header_obj = {"alg": "HS256", "b64": b64}
+        header_b64 = base64url_encode(
+            json.dumps(header_obj, separators=(",", ":")).encode()
+        )
+        payload_b64 = base64url_encode(payload)
+        signing_input = b".".join([header_b64, payload_b64])
+        sig = _hmac.new(secret.encode(), signing_input, _hashlib.sha256).digest()
+        token = b".".join([header_b64, payload_b64, base64url_encode(sig)]).decode()
+
+        with pytest.raises(InvalidTokenError, match="'b64' header: must be a boolean"):
+            jws.decode(token, secret, algorithms=["HS256"])
+
+        with pytest.raises(InvalidTokenError, match="'b64' header: must be a boolean"):
+            jws.get_unverified_header(token)
+
+    @pytest.mark.parametrize("b64", [0, 1, None, "false", "true", [], {}])
+    def test_encode_rejects_non_boolean_b64_header(
+        self, jws: PyJWS, payload: bytes, b64: object
+    ) -> None:
+        with pytest.raises(InvalidTokenError, match="'b64' header: must be a boolean"):
+            jws.encode(payload, "secret", algorithm="HS256", headers={"b64": b64})
+
+    @pytest.mark.parametrize("b64", [True, False])
+    def test_boolean_b64_header_still_round_trips(
+        self, jws: PyJWS, payload: bytes, b64: bool
+    ) -> None:
+        secret = "secret"
+        token = jws.encode(payload, secret, algorithm="HS256", headers={"b64": b64})
+        detached_payload = payload if b64 is False else None
+
+        assert (
+            jws.decode(
+                token,
+                secret,
+                algorithms=["HS256"],
+                detached_payload=detached_payload,
+            )
+            == payload
+        )
+
     def test_decode_detached_content_without_proper_argument(
         self, jws: PyJWS, payload: bytes
     ) -> None:
