@@ -464,9 +464,15 @@ class PyJWS:
         crit = headers["crit"]
         if not isinstance(crit, list) or len(crit) == 0:
             raise InvalidTokenError("Invalid 'crit' header: must be a non-empty list")
+        seen: set[str] = set()
         for ext in crit:
             if not isinstance(ext, str):
                 raise InvalidTokenError("Invalid 'crit' header: values must be strings")
+            if ext in seen:
+                raise InvalidTokenError(
+                    f"Invalid 'crit' header: duplicate extension '{ext}'"
+                )
+            seen.add(ext)
             if ext not in self._supported_crit:
                 raise InvalidTokenError(f"Unsupported critical extension: {ext}")
             if ext not in headers:

@@ -1261,6 +1261,26 @@ class TestJWS:
         with pytest.raises(InvalidTokenError, match="values must be strings"):
             jws.decode(token, secret, algorithms=["HS256"])
 
+    def test_decode_rejects_duplicate_crit_entries(
+        self, jws: PyJWS, payload: bytes
+    ) -> None:
+        secret = "secret"
+        token = jws.encode(
+            payload,
+            secret,
+            algorithm="HS256",
+            headers={"crit": ["b64", "b64"], "b64": False},
+            is_payload_detached=True,
+        )
+
+        with pytest.raises(InvalidTokenError, match="duplicate"):
+            jws.decode(
+                token,
+                secret,
+                algorithms=["HS256"],
+                detached_payload=payload,
+            )
+
     def test_decode_rejects_crit_extension_missing_from_header(
         self, jws: PyJWS, payload: bytes
     ) -> None:
