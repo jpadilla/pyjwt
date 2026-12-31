@@ -300,7 +300,10 @@ class TestJWT:
             )
 
         exception = context.value
-        assert str(exception) == "audience must be a string, iterable or None"
+        assert (
+            str(exception)
+            == "audience must be a str, or a list, tuple, set or dict of str"
+        )
 
     def test_decode_with_nonlist_aud_claim_throws_exception(self, jwt: PyJWT) -> None:
         secret = pyjwt.Key.from_secret("secret", "HS256")
@@ -722,7 +725,7 @@ class TestJWT:
     def test_raise_exception_audience_as_bytes(self, jwt: PyJWT) -> None:
         payload = {"some": "payload", "aud": ["urn:me", "urn:someone-else"]}
         token = jwt.encode(payload, SECRET)
-        with pytest.raises(InvalidAudienceError):
+        with pytest.raises(TypeError, match="audience must be a str"):
             jwt.decode(
                 token,
                 SECRET,
@@ -1287,6 +1290,9 @@ class TestJWT:
         ):
             jwt._validate_iss(payload, issuer=issuer)
 
+    @pytest.mark.filterwarnings(
+        "ignore:audience should be:jwt.warnings.RemovedInPyjwt3Warning"
+    )
     @string_like
     def test_decode_with_string_like_audience_matches_exactly(
         self, jwt: PyJWT, make: Any
@@ -1304,6 +1310,9 @@ class TestJWT:
         token = jwt.encode({"aud": "https://api.example"}, SECRET)
         jwt.decode(token, SECRET, audience=audience, options={"strict_aud": True})
 
+    @pytest.mark.filterwarnings(
+        "ignore:audience should be:jwt.warnings.RemovedInPyjwt3Warning"
+    )
     def test_decode_compares_an_always_equal_audience_as_its_text(
         self, jwt: PyJWT
     ) -> None:
@@ -1316,6 +1325,9 @@ class TestJWT:
         jwt.decode(token, SECRET, audience=audience)
         jwt.decode(token, SECRET, audience=audience, options={"strict_aud": True})
 
+    @pytest.mark.filterwarnings(
+        "ignore:audience should be:jwt.warnings.RemovedInPyjwt3Warning"
+    )
     @not_string_like
     def test_decode_iterates_an_audience_unless_equal_to_its_str(
         self, jwt: PyJWT, cls: Any
@@ -1327,6 +1339,9 @@ class TestJWT:
         with pytest.raises(InvalidAudienceError):
             jwt.decode(token, SECRET, audience=audience)
 
+    @pytest.mark.filterwarnings(
+        "ignore:audience should be:jwt.warnings.RemovedInPyjwt3Warning"
+    )
     def test_decode_iterates_a_null_object_audience(self, jwt: PyJWT) -> None:
         audience: Any = NullObject()
         token = jwt.encode({"aud": [""]}, SECRET)
@@ -1355,6 +1370,9 @@ class TestJWT:
                 jwt.decode(other, SECRET, audience=audience)
             assert audience.calls == []
 
+    @pytest.mark.filterwarnings(
+        "ignore:audience should be:jwt.warnings.RemovedInPyjwt3Warning"
+    )
     def test_decode_with_str_enum_class_audience_checks_each_member(
         self, jwt: PyJWT
     ) -> None:
@@ -1493,11 +1511,53 @@ class TestJWT:
             jwt._validate_iss({}, issuer=UserString("urn:expected"))  # type: ignore[arg-type]
 
     def test_validate_iss_with_bytes_issuer_raises_type_error(self, jwt: PyJWT) -> None:
-        with (
-            pytest.warns(RemovedInPyjwt3Warning, match="not bytes"),
-            pytest.raises(TypeError, match="issuer must be a str"),
-        ):
+        with pytest.raises(TypeError, match="issuer must be a str"):
             jwt._validate_iss({"iss": "urn:expected"}, issuer=b"urn:expected")  # type: ignore[arg-type]
+
+    def test_decode_with_other_audience_types_warns_like_issuer(
+        self, jwt: PyJWT
+    ) -> None:
+        token = jwt.encode({"aud": "urn:expected"}, SECRET)
+        cases: list[tuple[Any, str]] = [
+            (deque(["urn:expected"]), "deque"),
+            ((a for a in ["urn:expected"]), "generator"),
+            (UserString("urn:expected"), "UserString"),
+        ]
+        for audience, name in cases:
+            with pytest.warns(
+                RemovedInPyjwt3Warning, match=f"audience should be .* not {name}"
+            ):
+                jwt.decode(token, SECRET, audience=audience)
+
+    def test_decode_with_bytes_like_audience_raises_type_error(
+        self, jwt: PyJWT
+    ) -> None:
+        token = jwt.encode({"aud": "urn:expected"}, SECRET)
+        for audience in (b"urn:expected", bytearray(b"urn:expected")):
+            for options in ({}, {"strict_aud": True}):
+                with pytest.raises(TypeError, match="audience must be a str"):
+                    jwt.decode(token, SECRET, audience=audience, options=options)  # type: ignore[arg-type]
+
+    def test_decode_with_collection_audience_does_not_warn(self, jwt: PyJWT) -> None:
+        token = jwt.encode({"aud": "urn:expected"}, SECRET)
+        for audience in (
+            ["urn:expected"],
+            ("urn:expected",),
+            frozenset({"urn:expected"}),
+            {"urn:expected": "config"},
+            {"urn:expected": "config"}.keys(),
+        ):
+            jwt.decode(token, SECRET, audience=audience)
+
+    def test_decode_warns_for_audience_before_checking_the_claim(
+        self, jwt: PyJWT
+    ) -> None:
+        token = jwt.encode({}, SECRET)
+        with (
+            pytest.warns(RemovedInPyjwt3Warning, match="not UserString"),
+            pytest.raises(MissingRequiredClaimError),
+        ):
+            jwt.decode(token, SECRET, audience=UserString("urn:expected"))  # type: ignore[arg-type]
 
     def test_validate_iss_with_non_str(self, jwt: PyJWT) -> None:
         """Regression test for #1039"""

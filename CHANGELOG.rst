@@ -60,12 +60,14 @@ Deprecated
   an iterator or an object with only ``__contains__``, emits
   ``RemovedInPyjwt3Warning``. PyJWT 3 will raise ``TypeError`` instead.
   Lists, tuples, sets and other collections are unaffected.
-- Passing ``issuer`` that is not a ``str`` or a list, tuple, set or dict
-  (any ``collections.abc.Set`` or ``Mapping``), such as a ``deque``, a
-  generator or a ``collections.UserString``, emits
+- Passing ``issuer`` or ``audience`` that is not a ``str`` or a list,
+  tuple, set or dict (any ``collections.abc.Set`` or ``Mapping``), such as
+  a ``deque``, a generator or a ``collections.UserString``, emits
   ``RemovedInPyjwt3Warning``. PyJWT 3 will raise ``TypeError`` instead.
-  Such an issuer is checked as before, unless it equals its own ``str()``
-  (see Fixed).
+  Such a value is checked as before, unless it equals its own ``str()``
+  (see Fixed). The warning is emitted before the ``iss`` or ``aud`` claim
+  is read. The ``TypeError`` for an ``audience`` that is not iterable now
+  has the same message as for ``issuer``.
 
 Fixed
 ~~~~~
@@ -79,8 +81,10 @@ Fixed
 
 - Raise ``TypeError`` instead of ``InvalidIssuerError`` for an ``issuer``
   that is neither a container nor an iterable, such as an ``int``, and for
-  one whose ``in`` test raises ``TypeError``, such as ``bytes``. An ``int``
-  or ``bytes`` issuer never matched a token. An object that supports ``in``
+  one whose ``in`` test raises ``TypeError``. A ``bytes`` issuer or
+  ``audience`` raises ``TypeError`` too, instead of ``InvalidIssuerError``
+  or ``InvalidAudienceError``. An ``int`` or ``bytes`` value never matched
+  a token. An object that supports ``in``
   only through ``__getitem__`` now raises ``TypeError`` too. The check that
   ``issuer`` is a container or an iterable runs before the ``iss`` claim is
   read, so it raises ``TypeError`` even when the claim is missing or not a
@@ -91,7 +95,8 @@ Fixed
   lazy string, as one audience, that text. It was iterated as a sequence of
   audiences, which for a ``UserString`` or a lazy string yields characters,
   so its exact value did not match. With ``strict_aud`` such an audience
-  used to fail every token; it now matches its exact value. Any other
+  used to fail every token; it now matches its exact value. Such an
+  audience also emits ``RemovedInPyjwt3Warning``; pass a ``str``. Any other
   iterable is still iterated.
 
 - ``PyJWKClient`` lookups of keys in the cached JWK Set no longer wait for

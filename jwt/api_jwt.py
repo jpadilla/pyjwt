@@ -251,18 +251,23 @@ class PyJWT:
         :param jwt.types.Options options: extended decoding and validation options
             Refer to :py:class:`jwt.types.Options` for more information.
 
-        :param audience: optional, the value for ``verify_aud`` check. A
-            value that is not a ``str``, list, tuple, set or dict but equals
-            its own ``str()``, such as a ``collections.UserString``, is
-            compared as that text, as one audience.
-        :type audience: str or typing.Iterable[str] or None
+        :param audience: optional, the value for ``verify_aud`` check: a
+            ``str``, or a list, tuple, set or dict of ``str``, one of which the
+            ``aud`` claim must contain. ``bytes`` raises ``TypeError``; other
+            iterables are deprecated and emit
+            :class:`~jwt.warnings.RemovedInPyjwt3Warning`, as for ``issuer``.
+        :type audience: str or list[str] or tuple[str, ...] or set[str] or
+            dict[str, typing.Any] or None
         :param issuer: optional, the value for ``verify_iss`` check: a
             ``str``, which the ``iss`` claim must equal, or a list, tuple, set
-            or dict of ``str``, which must contain it. Other types are
-            deprecated and emit :class:`~jwt.warnings.RemovedInPyjwt3Warning`;
+            or dict of ``str``, which must contain it. ``bytes``, and a value
+            that is neither a container nor an iterable, raise ``TypeError``;
+            other types are deprecated and emit
+            :class:`~jwt.warnings.RemovedInPyjwt3Warning`;
             one that equals its own ``str()``, such as a
             ``collections.UserString``, is compared as that text.
-        :type issuer: str or typing.Container[str] or None
+        :type issuer: str or list[str] or tuple[str, ...] or set[str] or
+            dict[str, typing.Any] or None
         :param leeway: a time margin in seconds for the expiration check
         :type leeway: float or datetime.timedelta
         :rtype: dict[str, typing.Any]
@@ -407,20 +412,25 @@ class PyJWT:
         :param jwt.types.Options options: extended decoding and validation options
             Refer to :py:class:`jwt.types.Options` for more information.
 
-        :param audience: optional, the value for ``verify_aud`` check. A
-            value that is not a ``str``, list, tuple, set or dict but equals
-            its own ``str()``, such as a ``collections.UserString``, is
-            compared as that text, as one audience.
-        :type audience: str or typing.Iterable[str] or None
+        :param audience: optional, the value for ``verify_aud`` check: a
+            ``str``, or a list, tuple, set or dict of ``str``, one of which the
+            ``aud`` claim must contain. ``bytes`` raises ``TypeError``; other
+            iterables are deprecated and emit
+            :class:`~jwt.warnings.RemovedInPyjwt3Warning`, as for ``issuer``.
+        :type audience: str or list[str] or tuple[str, ...] or set[str] or
+            dict[str, typing.Any] or None
         :param subject: optional, the value for ``verify_sub`` check
         :type subject: str or None
         :param issuer: optional, the value for ``verify_iss`` check: a
             ``str``, which the ``iss`` claim must equal, or a list, tuple, set
-            or dict of ``str``, which must contain it. Other types are
-            deprecated and emit :class:`~jwt.warnings.RemovedInPyjwt3Warning`;
+            or dict of ``str``, which must contain it. ``bytes``, and a value
+            that is neither a container nor an iterable, raise ``TypeError``;
+            other types are deprecated and emit
+            :class:`~jwt.warnings.RemovedInPyjwt3Warning`;
             one that equals its own ``str()``, such as a
             ``collections.UserString``, is compared as that text.
-        :type issuer: str or typing.Container[str] or None
+        :type issuer: str or list[str] or tuple[str, ...] or set[str] or
+            dict[str, typing.Any] or None
         :param leeway: a time margin in seconds for the expiration check
         :type leeway: float or datetime.timedelta
         :rtype: dict[str, typing.Any]
@@ -461,7 +471,7 @@ class PyJWT:
             leeway = leeway.total_seconds()
 
         if audience is not None and not isinstance(audience, (str, Iterable)):
-            raise TypeError("audience must be a string, iterable or None")
+            raise TypeError(_type_error("audience"))
 
         self._validate_required_claims(payload, options["require"])
 
@@ -593,16 +603,12 @@ class PyJWT:
             # the token has the 'aud' claim
             raise InvalidAudienceError("Invalid audience")
 
+        audience = _expected_values("audience", audience)
+
         if "aud" not in payload or not payload["aud"]:
             # Application specified an audience, but it could not be
             # verified since the token does not contain a claim.
             raise MissingRequiredClaimError("aud")
-
-        text = str_like_text(audience)
-        if text is not None:
-            # A UserString or a lazy string iterates by character, so compare
-            # the text as one audience.
-            audience = text
 
         audience_claims = payload["aud"]
 
@@ -641,16 +647,7 @@ class PyJWT:
         if issuer is None:
             return
 
-        text = str_like_text(issuer)
-        if text is not None:
-            # ``in`` on a UserString or a lazy string is a substring test, so
-            # compare the text.
-            _warn_issuer_type(issuer)
-            issuer = text
-        elif not isinstance(issuer, (str, *_ISSUER_COLLECTIONS)):
-            if not isinstance(issuer, (Container, Iterable)):
-                raise TypeError(_ISSUER_TYPE_ERROR)
-            _warn_issuer_type(issuer)
+        issuer = _expected_values("issuer", issuer)
 
         if "iss" not in payload:
             raise MissingRequiredClaimError("iss")
@@ -667,28 +664,48 @@ class PyJWT:
         try:
             found = iss in issuer
         except TypeError:
-            raise TypeError(_ISSUER_TYPE_ERROR) from None
+            raise TypeError(_type_error("issuer")) from None
         if not found:
             raise InvalidIssuerError("Invalid issuer")
 
 
-# The issuer types whose ``in`` test is exact membership. PyJWT 3 accepts only
-# these and ``str``.
-_ISSUER_COLLECTIONS = (list, tuple, AbstractSet, Mapping)
-
-_ISSUER_TYPE_ERROR = "issuer must be a str, or a list, tuple, set or dict of str"
+# The types an issuer or audience may be besides ``str``: their ``in`` test
+# and their iteration see their members. PyJWT 3 accepts only these.
+_COLLECTIONS = (list, tuple, AbstractSet, Mapping)
 
 
-def _warn_issuer_type(issuer: object) -> None:
+def _type_error(name: str) -> str:
+    return f"{name} must be a str, or a list, tuple, set or dict of str"
+
+
+def _expected_values(name: str, value: Any) -> Any:
+    """The ``issuer`` or ``audience`` to check a claim against: a ``str`` to
+    equal, or a collection to search.
+
+    A ``str`` or one of ``_COLLECTIONS`` is returned as it is. ``bytes``, and
+    a value that is neither a container nor an iterable, raise ``TypeError``.
+    Any other value emits ``RemovedInPyjwt3Warning``: one that equals its own
+    ``str()``, such as a ``collections.UserString``, is returned as that text,
+    because its ``in`` test is a substring test and it iterates by character;
+    others are returned as they are.
+    """
+    if isinstance(value, (str, *_COLLECTIONS)):
+        return value
+    if isinstance(value, (bytes, bytearray)) or not isinstance(
+        value, (Container, Iterable)
+    ):
+        raise TypeError(_type_error(name))
     # PyJWT 3 raises TypeError here instead. The message names only the type,
     # never the caller's value.
     warnings.warn(
-        "issuer should be a str, or a list, tuple, set or dict of str, not "
-        f"{type(issuer).__name__}. Passing other types is deprecated and will "
+        f"{name} should be a str, or a list, tuple, set or dict of str, not "
+        f"{type(value).__name__}. Passing other types is deprecated and will "
         "raise TypeError in PyJWT 3.",
         RemovedInPyjwt3Warning,
         stacklevel=_caller_stacklevel(),
     )
+    text = str_like_text(value)
+    return value if text is None else text
 
 
 _jwt_global_obj = PyJWT()
