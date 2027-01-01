@@ -72,6 +72,34 @@ Deprecated
 Fixed
 ~~~~~
 
+- On a ``PyJWT`` instance created with ``verify_signature: False``, a
+  ``decode`` or ``decode_complete`` call that checks the signature now also
+  checks ``exp``, ``nbf``, ``iat``, ``aud``, ``iss``, ``sub`` and ``jti``,
+  as 2.10.1 did. That includes calls with no ``options``, or with
+  ``options`` that leave out ``verify_signature``, which check the signature
+  as before. Since 2.11.0 such an instance left those claim checks off
+  unless they were turned on in the constructor, the call or
+  ``PyJWT.options``. A claim check that the constructor or the call sets,
+  such as ``verify_exp: False``, still applies, and a call with
+  ``verify_signature: False`` still skips the claim checks it doesn't set.
+  The ``PyJWT.options`` of such an instance still show the claim checks its
+  constructor turned off as ``False``. On such an instance, a claim check
+  that the constructor didn't set and that is later turned off by editing
+  ``PyJWT.options``, also by copying values into them, is turned back on by
+  a call that checks the signature, unless a subclass turns it off by
+  default. One that is turned on there stays on. Values copied from the
+  ``PyJWT.options`` of such an instance into a constructor, a call or the
+  ``PyJWT.options`` of an instance not created with
+  ``verify_signature: False`` count as set explicitly. An instance that did
+  not run this release's ``PyJWT.__init__``, such as one unpickled from an
+  earlier release, keeps the earlier behaviour. So does code that calls the
+  private ``_merge_options()`` itself as earlier releases did, such as a
+  copy of the earlier ``__init__`` body, or of the earlier
+  ``decode_complete`` body for calls that don't name ``verify_signature``.
+  ``decode_complete`` now passes ``_merge_options()`` a mapping that holds
+  the call's ``verify_signature``, never ``None``. A subclass that overrides
+  ``_merge_options()`` or ``_get_default_options()`` may check the same
+  claims as before, more or fewer, or raise ``KeyError``.
 - Compare an ``issuer`` that is not a ``str``, list, tuple, set or dict but
   equals its own ``str()``, such as a ``collections.UserString`` or a lazy
   string, with the ``iss`` claim as that text. It was tested with ``in``,

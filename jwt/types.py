@@ -28,7 +28,10 @@ class Options(TypedDict, total=False):
     """
 
     verify_signature: bool
-    """Default: ``True``. Verify the JWT cryptographic signature."""
+    """Default: ``True``. Verify the JWT cryptographic signature.
+          The claim checks below that default to ``verify_signature`` use the
+          value given to the decode call, or ``True`` if the call gives none,
+          also on a ``PyJWT`` instance created with ``verify_signature: False``."""
     require: list[str]
     """Default: ``[]``. List of claims that must be present.
           Example: ``require=["exp", "iat", "nbf"]``.

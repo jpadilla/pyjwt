@@ -44,12 +44,41 @@ if TYPE_CHECKING or bool(os.getenv("SPHINX_BUILD", "")):
     AllowedPublicKeyTypes: TypeAlias = Union[AllowedPublicKeys, PyJWK, Key, str, bytes]
 
 
+_CLAIM_CHECKS = (
+    "verify_exp",
+    "verify_nbf",
+    "verify_iat",
+    "verify_aud",
+    "verify_iss",
+    "verify_sub",
+    "verify_jti",
+)
+
+
 class PyJWT:
+    # Claim checks the constructor turned off only because verify_signature
+    # was off. A call that checks the signature restores them.
+    _derived_claim_checks: frozenset[str] = frozenset()
+
     def __init__(self, options: Options | None = None) -> None:
+        self._derived_claim_checks = frozenset()
         self.options: FullOptions
-        self.options = self._get_default_options()
+        self.options = defaults = self._get_default_options()
         if options is not None:
+            options = cast("Options", dict(options))
+            # Read what the options name before _merge_options() sees them.
+            unset = [name for name in _CLAIM_CHECKS if name not in options]
+            named = "verify_signature" in options
             self.options = self._merge_options(options)
+            # A falsy verify_signature made _merge_options() turn off the
+            # claim checks the options leave out. Read that from its result
+            # rather than test the value's truth a second time. A check that
+            # is False by default reads the same either way.
+            if named and any(
+                self.options.get(name) is False and defaults.get(name) is not False
+                for name in unset
+            ):
+                self._derived_claim_checks = frozenset(unset)
 
         self._jws = PyJWS(options=self._get_sig_options())
 
@@ -83,15 +112,18 @@ class PyJWT:
 
         merged_options = cast("Options", dict(options))
 
-        # (defensive) set defaults for verify_x to False if verify_signature is False
-        if not merged_options.get("verify_signature", True):
-            merged_options["verify_exp"] = merged_options.get("verify_exp", False)
-            merged_options["verify_nbf"] = merged_options.get("verify_nbf", False)
-            merged_options["verify_iat"] = merged_options.get("verify_iat", False)
-            merged_options["verify_aud"] = merged_options.get("verify_aud", False)
-            merged_options["verify_iss"] = merged_options.get("verify_iss", False)
-            merged_options["verify_sub"] = merged_options.get("verify_sub", False)
-            merged_options["verify_jti"] = merged_options.get("verify_jti", False)
+        # A claim check that is not given defaults to verify_signature.
+        if "verify_signature" in merged_options:
+            if not merged_options["verify_signature"]:
+                for name in _CLAIM_CHECKS:
+                    merged_options.setdefault(name, False)  # type: ignore[misc]
+            elif self._derived_claim_checks:
+                defaults: dict[str, Any] = dict(self._get_default_options())
+                for name in self._derived_claim_checks:
+                    # A check that is off by default stays on if it was
+                    # turned on after construction.
+                    value = defaults[name] or bool(self.options.get(name))
+                    merged_options.setdefault(name, value)  # type: ignore[misc]
         return {**self.options, **merged_options}
 
     def encode(
@@ -300,7 +332,11 @@ class PyJWT:
                 stacklevel=2,
             )
 
-        merged_options = self._merge_options(options)
+        # The claim checks the call doesn't set follow the value that decides
+        # the signature check, whether or not the call names it.
+        call_options = cast("Options", {} if options is None else dict(options))
+        call_options["verify_signature"] = verify_signature
+        merged_options = self._merge_options(call_options)
 
         sig_options: SigOptions = {
             "verify_signature": verify_signature,

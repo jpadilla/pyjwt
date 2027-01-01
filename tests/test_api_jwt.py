@@ -8,14 +8,15 @@ from collections.abc import Iterator, MutableMapping
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from enum import Enum
-from typing import Any
+from types import MappingProxyType
+from typing import Any, Optional, Union
 from unittest import mock
 
 import pytest
 
 import jwt as pyjwt
 from jwt.algorithms import get_default_algorithms
-from jwt.types import Options
+from jwt.types import FullOptions, Options
 from jwt.api_jwk import PyJWK
 from jwt.api_jwt import PyJWT
 from jwt.exceptions import (
@@ -132,6 +133,420 @@ class TestJWT:
         assert jwt.options["strict_aud"] is False
         # assert that verify_signature is respected unless verify_exp is overridden
         assert jwt.options["verify_exp"] is False
+
+    @pytest.mark.parametrize(
+        "call",
+        [
+            {"options": {"verify_signature": True}},
+            {},
+            {"options": {}},
+            {"options": {"require": []}},
+            {"verify": True},
+        ],
+        ids=[
+            "verify-signature-option",
+            "no-options",
+            "empty-options",
+            "other-options",
+            "legacy-verify",
+        ],
+    )
+    @pytest.mark.parametrize(
+        ("claims", "error"),
+        [
+            ({"exp": 1}, ExpiredSignatureError),
+            ({"nbf": 4102444800}, ImmatureSignatureError),
+            ({"iat": "soon"}, InvalidIssuedAtError),
+            ({"aud": "someone-else"}, InvalidAudienceError),
+            ({"iss": "someone-else"}, InvalidIssuerError),
+            ({"sub": "someone-else"}, InvalidSubjectError),
+            ({"jti": 1}, InvalidJTIError),
+        ],
+    )
+    def test_verifying_call_checks_claims_despite_constructor(
+        self, claims: dict[str, Any], error: type[Exception], call: dict[str, Any]
+    ) -> None:
+        jwt = PyJWT(options={"verify_signature": False})
+        valid = {"aud": "me", "iss": "me", "sub": "me"}
+        token = jwt.encode({**valid, **claims}, SECRET, algorithm="HS256")
+
+        with pytest.raises(error):
+            jwt.decode(
+                token,
+                SECRET,
+                algorithms=["HS256"],
+                audience="me",
+                issuer="me",
+                subject="me",
+                **call,
+            )
+
+    @pytest.mark.parametrize(
+        "key",
+        [
+            LONG_SECRET,
+            PyJWK(
+                {
+                    "kty": "oct",
+                    "k": base64url_encode(b"a" * 32).decode(),
+                    "alg": "HS256",
+                }
+            ),
+        ],
+        ids=["Key", "PyJWK"],
+    )
+    @pytest.mark.parametrize("method", ["decode", "decode_complete"])
+    def test_verifying_call_without_algorithms_checks_claims_despite_constructor(
+        self, method: str, key: Union[pyjwt.Key, PyJWK]
+    ) -> None:
+        jwt = PyJWT(options={"verify_signature": False})
+        token = jwt.encode({"exp": 1}, LONG_SECRET)
+
+        with pytest.raises(ExpiredSignatureError):
+            getattr(jwt, method)(token, key)
+
+    @pytest.mark.parametrize("options", [None, {}])
+    def test_constructor_verify_signature_false_still_checks_signature(
+        self, options: Optional[Options]
+    ) -> None:
+        jwt = PyJWT(options={"verify_signature": False})
+        token = jwt.encode({"some": "payload"}, pyjwt.Key.from_secret("other", "HS256"))
+
+        with pytest.raises(InvalidSignatureError):
+            jwt.decode(token, SECRET, algorithms=["HS256"], options=options)
+
+    @pytest.mark.parametrize("options", [{}, {"verify_signature": True}])
+    def test_verifying_call_keeps_explicit_claim_options(
+        self, options: Options
+    ) -> None:
+        jwt = PyJWT(options={"verify_signature": False, "verify_exp": False})
+        token = jwt.encode({"exp": 1, "aud": "someone-else"}, SECRET)
+
+        with pytest.raises(InvalidAudienceError):
+            jwt.decode(
+                token,
+                SECRET,
+                algorithms=["HS256"],
+                audience="me",
+                options=options,
+            )
+        payload = jwt.decode(
+            token,
+            SECRET,
+            algorithms=["HS256"],
+            options={**options, "verify_aud": False},
+        )
+        assert payload == {"exp": 1, "aud": "someone-else"}
+
+    @pytest.mark.parametrize("options", [None, {"verify_signature": True}])
+    def test_verifying_call_restores_lowered_derived_options(
+        self, options: Optional[Options]
+    ) -> None:
+        jwt = PyJWT(options={"verify_signature": False})
+        jwt.options["verify_aud"] = False
+        token = jwt.encode({"aud": "someone-else"}, SECRET)
+
+        with pytest.raises(InvalidAudienceError):
+            jwt.decode(
+                token, SECRET, algorithms=["HS256"], audience="me", options=options
+            )
+
+    @pytest.mark.parametrize("edit", ["set", "replace"])
+    @pytest.mark.parametrize("options", [None, {"verify_signature": True}])
+    @pytest.mark.parametrize("method", ["decode", "decode_complete"])
+    @pytest.mark.parametrize(
+        ("name", "claims", "error"),
+        [
+            ("verify_exp", {"exp": 1}, ExpiredSignatureError),
+            ("verify_nbf", {"nbf": 4102444800}, ImmatureSignatureError),
+            ("verify_iat", {"iat": "soon"}, InvalidIssuedAtError),
+            ("verify_aud", {"aud": "someone-else"}, InvalidAudienceError),
+            ("verify_iss", {"iss": "someone-else"}, InvalidIssuerError),
+            ("verify_sub", {"sub": "someone-else"}, InvalidSubjectError),
+            ("verify_jti", {"jti": 1}, InvalidJTIError),
+        ],
+    )
+    def test_verifying_call_keeps_claim_option_turned_on_later(
+        self,
+        name: str,
+        claims: dict[str, Any],
+        error: type[Exception],
+        method: str,
+        options: Optional[Options],
+        edit: str,
+    ) -> None:
+        class CheckOffByDefault(PyJWT):
+            @staticmethod
+            def _get_default_options() -> FullOptions:
+                defaults = PyJWT._get_default_options()
+                defaults[name] = False  # type: ignore[literal-required]
+                return defaults
+
+        jwt = CheckOffByDefault(options={"verify_signature": False})
+        if edit == "set":
+            jwt.options[name] = True  # type: ignore[literal-required]
+        else:
+            jwt.options = PyJWT._get_default_options()
+        valid = {"aud": "me", "iss": "me", "sub": "me"}
+        token = jwt.encode({**valid, **claims}, SECRET, algorithm="HS256")
+
+        with pytest.raises(error):
+            getattr(jwt, method)(
+                token,
+                SECRET,
+                algorithms=["HS256"],
+                audience="me",
+                issuer="me",
+                subject="me",
+                options=options,
+            )
+
+    @pytest.mark.parametrize("options", [None, {"verify_signature": True}])
+    def test_verifying_call_follows_subclass_claim_default(
+        self, options: Optional[Options]
+    ) -> None:
+        class ExpOffByDefault(PyJWT):
+            @staticmethod
+            def _get_default_options() -> FullOptions:
+                return {**PyJWT._get_default_options(), "verify_exp": False}
+
+        jwt = ExpOffByDefault(options={"verify_signature": False})
+        token = jwt.encode({"exp": 1, "aud": "someone-else"}, SECRET)
+
+        with pytest.raises(InvalidAudienceError):
+            jwt.decode(
+                token, SECRET, algorithms=["HS256"], audience="me", options=options
+            )
+
+    def test_verifying_call_restores_truthy_subclass_claim_defaults(self) -> None:
+        class ChecksOnAsOne(PyJWT):
+            @staticmethod
+            def _get_default_options() -> FullOptions:
+                defaults = PyJWT._get_default_options()
+                for name in (
+                    "verify_exp",
+                    "verify_nbf",
+                    "verify_iat",
+                    "verify_aud",
+                    "verify_iss",
+                    "verify_sub",
+                    "verify_jti",
+                ):
+                    defaults[name] = 1  # type: ignore[typeddict-item]
+                return defaults
+
+        jwt = ChecksOnAsOne(options={"verify_signature": False})
+        token = jwt.encode({"exp": 1}, SECRET)
+
+        with pytest.raises(ExpiredSignatureError):
+            jwt.decode(token, SECRET, algorithms=["HS256"])
+
+    @pytest.mark.parametrize("options", [None, {"verify_signature": True}])
+    def test_init_again_forgets_derived_claim_options(
+        self, options: Optional[Options]
+    ) -> None:
+        jwt = PyJWT(options={"verify_signature": False})
+        jwt.__init__({"verify_exp": False})  # type: ignore[misc]
+        token = jwt.encode({"exp": 1}, SECRET)
+
+        payload = jwt.decode(token, SECRET, algorithms=["HS256"], options=options)
+
+        assert payload == {"exp": 1}
+
+    def test_call_verify_signature_false_still_skips_constructor_claims(
+        self,
+    ) -> None:
+        jwt = PyJWT(options={"verify_exp": True})
+        token = jwt.encode({"exp": 1}, SECRET)
+
+        payload = jwt.decode(token, options={"verify_signature": False})
+
+        assert payload == {"exp": 1}
+
+    @pytest.mark.parametrize(
+        ("pairs", "claims", "error"),
+        [
+            ([("require", ["exp"])], {"some": "payload"}, MissingRequiredClaimError),
+            ([("verify_signature", False)], {"exp": 1}, ExpiredSignatureError),
+        ],
+        ids=["require", "verify-signature-off"],
+    )
+    def test_constructor_reads_iterator_options_once(
+        self,
+        pairs: list[tuple[str, Any]],
+        claims: dict[str, Any],
+        error: type[Exception],
+    ) -> None:
+        jwt = PyJWT(iter(pairs))  # type: ignore[arg-type]
+        token = jwt.encode(claims, SECRET)
+
+        with pytest.raises(error):
+            jwt.decode(token, SECRET, algorithms=["HS256"])
+
+    def test_call_verify_signature_true_keeps_lowered_options(self) -> None:
+        jwt = PyJWT()
+        jwt.options["verify_aud"] = False
+        token = jwt.encode({"aud": "someone-else"}, SECRET)
+
+        payload = jwt.decode(
+            token,
+            SECRET,
+            algorithms=["HS256"],
+            audience="me",
+            options={"verify_signature": True},
+        )
+
+        assert payload == {"aud": "someone-else"}
+
+    @pytest.mark.parametrize("options", [None, {"verify_signature": True}])
+    def test_constructor_verify_signature_true_keeps_lowered_options_on_subclass(
+        self, options: Optional[Options]
+    ) -> None:
+        class ExpOffByDefault(PyJWT):
+            @staticmethod
+            def _get_default_options() -> FullOptions:
+                return {**PyJWT._get_default_options(), "verify_exp": False}
+
+        jwt = ExpOffByDefault(options={"verify_signature": True})
+        jwt.options["verify_aud"] = False
+        token = jwt.encode({"aud": "someone-else"}, SECRET)
+
+        payload = jwt.decode(
+            token, SECRET, algorithms=["HS256"], audience="me", options=options
+        )
+
+        assert payload == {"aud": "someone-else"}
+
+    @pytest.mark.parametrize(
+        "change", ["hook-sets-verify-exp", "hook-moves-verify-signature"]
+    )
+    def test_constructor_reads_options_before_merge_hook(self, change: str) -> None:
+        class ChangesGivenOptions(PyJWT):
+            def _merge_options(self, options: Optional[Options] = None) -> FullOptions:
+                if options is not None and not options.get("verify_signature", True):
+                    if change == "hook-sets-verify-exp":
+                        options.setdefault("verify_exp", False)
+                    else:
+                        value = options.pop("verify_signature")
+                        options = options.copy()
+                        options["verify_signature"] = value
+                return super()._merge_options(options)
+
+        jwt = ChangesGivenOptions(options={"verify_signature": False})
+        token = jwt.encode({"exp": 1}, SECRET)
+
+        with pytest.raises(ExpiredSignatureError):
+            jwt.decode(token, SECRET, algorithms=["HS256"])
+
+    @pytest.mark.parametrize("options", [None, {"verify_signature": True}])
+    @pytest.mark.parametrize("first", [True, False], ids=["truthy", "falsy"])
+    def test_constructor_tests_verify_signature_once(
+        self, first: bool, options: Optional[Options]
+    ) -> None:
+        class TruthChangesAfterFirstTest:
+            tests = 0
+
+            def __bool__(self) -> bool:
+                self.tests += 1
+                return first if self.tests == 1 else not first
+
+        value = TruthChangesAfterFirstTest()
+        jwt = PyJWT(options={"verify_signature": value})  # type: ignore[arg-type]
+        token = jwt.encode({"exp": 1}, SECRET)
+
+        with pytest.raises(ExpiredSignatureError):
+            jwt.decode(token, SECRET, algorithms=["HS256"], options=options)
+        assert value.tests == 1
+
+    @pytest.mark.parametrize("value", [0, None])
+    def test_constructor_verify_signature_falsy_value(self, value: Any) -> None:
+        jwt = PyJWT(options={"verify_signature": value})
+        token = jwt.encode({"exp": 1}, SECRET)
+
+        assert jwt.options["verify_exp"] is False
+        with pytest.raises(ExpiredSignatureError):
+            jwt.decode(token, SECRET, algorithms=["HS256"])
+
+    @pytest.mark.parametrize("value", [1, "yes"])
+    def test_call_verify_signature_truthy_value_checks_claims(self, value: Any) -> None:
+        jwt = PyJWT(options={"verify_signature": False})
+        token = jwt.encode({"exp": 1}, SECRET)
+
+        with pytest.raises(ExpiredSignatureError):
+            jwt.decode(
+                token,
+                SECRET,
+                algorithms=["HS256"],
+                options={"verify_signature": value},
+            )
+
+    @pytest.mark.parametrize(
+        "claims",
+        [
+            {"exp": 1},
+            {"nbf": 4102444800},
+            {"iat": "soon"},
+            {"aud": "someone-else"},
+            {"iss": "someone-else"},
+            {"sub": "someone-else"},
+            {"jti": 1},
+        ],
+    )
+    def test_call_verify_signature_false_skips_claim_checks(
+        self, jwt: PyJWT, claims: dict[str, Any]
+    ) -> None:
+        valid = {"aud": "me", "iss": "me", "sub": "me"}
+        token = jwt.encode({**valid, **claims}, SECRET, algorithm="HS256")
+
+        payload = jwt.decode(
+            token,
+            audience="me",
+            issuer="me",
+            subject="me",
+            options={"verify_signature": False},
+        )
+
+        assert payload == {**valid, **claims}
+
+    @pytest.mark.parametrize("read_only", [False, True], ids=["dict", "mappingproxy"])
+    @pytest.mark.parametrize(
+        "constructor",
+        [None, {"verify_signature": False}],
+        ids=["default", "verify-signature-off"],
+    )
+    def test_call_leaves_options_mapping_unchanged(
+        self, constructor: Optional[Options], read_only: bool
+    ) -> None:
+        jwt = PyJWT(options=constructor)
+        token = jwt.encode({"some": "payload"}, SECRET)
+        given: dict[str, Any] = {"require": []}
+        options: Any = MappingProxyType(given) if read_only else given
+
+        payload = jwt.decode(token, SECRET, algorithms=["HS256"], options=options)
+        complete = jwt.decode_complete(
+            token, SECRET, algorithms=["HS256"], options=options
+        )
+
+        assert payload == complete["payload"] == {"some": "payload"}
+        assert given == {"require": []}
+
+    @pytest.mark.parametrize("options", [None, {"verify_signature": True}])
+    def test_instance_without_record_keeps_earlier_claim_options(
+        self, options: Optional[Options]
+    ) -> None:
+        # The state an earlier release pickles: options and _jws, no record.
+        earlier = PyJWT(options={"verify_signature": False})
+        jwt = PyJWT.__new__(PyJWT)
+        vars(jwt).update(options=earlier.options, _jws=earlier._jws)
+        assert "_derived_claim_checks" not in vars(jwt)
+        token = jwt.encode({"exp": 1}, SECRET)
+        other = jwt.encode({"exp": 1}, pyjwt.Key.from_secret("other", "HS256"))
+
+        with pytest.raises(InvalidSignatureError):
+            jwt.decode(other, SECRET, algorithms=["HS256"], options=options)
+        payload = jwt.decode(token, SECRET, algorithms=["HS256"], options=options)
+
+        assert payload == {"exp": 1}
 
     def test_encode_with_jwk_uses_key_algorithm(self, jwt: PyJWT) -> None:
         """Test that encoding with a PyJWK key uses the key's algorithm
