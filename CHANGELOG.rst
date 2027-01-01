@@ -10,6 +10,11 @@ This project adheres to `Semantic Versioning <https://semver.org/>`__.
 Fixed
 ~~~~~
 
+- Reject non-finite ``lifespan`` values (``nan``, ``inf``, ``-inf``) in
+  ``PyJWKClient`` with ``PyJWKClientError`` when ``cache_jwk_set`` is enabled,
+  matching the existing ``cooldown_duration`` validation so a ``nan`` or
+  ``inf`` TTL cannot silently disable JWKS cache expiration.
+
 - Raise ``InvalidKeyError`` instead of leaking ``cryptography``'s bare
   ``ValueError``, ``UnsupportedAlgorithm`` or ``UnicodeDecodeError`` when an
   EC or OKP key cannot be parsed, so that catching ``jwt.PyJWTError`` around
