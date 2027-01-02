@@ -1029,9 +1029,7 @@ if has_crypto:
             """
             if not isinstance(key, Ed25519PublicKey):
                 return
-            raw = key.public_bytes(
-                encoding=Encoding.Raw, format=PublicFormat.Raw
-            )
+            raw = key.public_bytes(encoding=Encoding.Raw, format=PublicFormat.Raw)
             prime = 2**255 - 19
             y = int.from_bytes(raw, "little") & ((1 << 255) - 1)
             y %= prime
