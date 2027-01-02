@@ -1014,9 +1014,54 @@ if has_crypto:
         def __init__(self, **kwargs: Any) -> None:
             pass
 
+        @staticmethod
+        def _check_ed25519_public_key(key: AllowedOKPKeys) -> None:
+            """Reject small-order Ed25519 public keys.
+
+            Under a small-order key (for example the identity point) a
+            signature can be forged without any private key: with the
+            identity key, R = identity and S = 0 verifies for every
+            message.  cryptography/OpenSSL accepts such keys and
+            signatures, so PyJWT must reject the key itself.  A point
+            has small order iff multiplying it by the cofactor (8)
+            gives the identity; checking the decoded point also covers
+            non-canonical encodings (y >= p).
+            """
+            if not isinstance(key, Ed25519PublicKey):
+                return
+            raw = key.public_bytes(
+                encoding=Encoding.Raw, format=PublicFormat.Raw
+            )
+            prime = 2**255 - 19
+            y = int.from_bytes(raw, "little") & ((1 << 255) - 1)
+            y %= prime
+            # Recover x from -x^2 + y^2 = 1 + d*x^2*y^2 (RFC 8032 5.1.3).
+            d = (-121665 * pow(121666, prime - 2, prime)) % prime
+            u = (y * y - 1) % prime
+            v = (d * y * y + 1) % prime
+            x = pow(u * pow(v, prime - 2, prime) % prime, (prime + 3) // 8, prime)
+            if (v * x * x - u) % prime != 0:
+                x = x * pow(2, (prime - 1) // 4, prime) % prime
+            if (v * x * x - u) % prime != 0:
+                raise InvalidKeyError("Invalid Ed25519 public key")
+            if raw[31] >> 7:
+                x = prime - x
+            # Add the point to itself three times ([8]P) using the
+            # twisted Edwards addition formula.
+            px, py = x, y
+            for _ in range(3):
+                t = d * px * px * py * py % prime
+                px, py = (
+                    2 * px * py * pow(1 + t, prime - 2, prime) % prime,
+                    (py * py + px * px) * pow(1 - t, prime - 2, prime) % prime,
+                )
+            if px == 0 and py == 1:
+                raise InvalidKeyError("Small-order Ed25519 public key")
+
         def prepare_key(self, key: AllowedOKPKeys | str | bytes) -> AllowedOKPKeys:
             if not isinstance(key, (str, bytes)):
                 self.check_crypto_key_type(key)
+                self._check_ed25519_public_key(key)
                 return key
 
             loaded_key: PublicKeyTypes | PrivateKeyTypes | SSHPublicKeyTypes
@@ -1043,6 +1088,7 @@ if has_crypto:
 
             # Explicit check the key to prevent confusing errors from cryptography
             self.check_crypto_key_type(loaded_key)
+            self._check_ed25519_public_key(cast("AllowedOKPKeys", loaded_key))
             return cast("AllowedOKPKeys", loaded_key)
 
         def sign(
@@ -1080,6 +1126,10 @@ if has_crypto:
                     if isinstance(key, (Ed25519PrivateKey, Ed448PrivateKey))
                     else key
                 )
+                try:
+                    self._check_ed25519_public_key(public_key)
+                except InvalidKeyError:
+                    return False
                 public_key.verify(sig_bytes, msg_bytes)
                 return True  # If no exception was raised, the signature is valid.
             except InvalidSignature:
@@ -1166,7 +1216,9 @@ if has_crypto:
             try:
                 if "d" not in obj:
                     if curve == "Ed25519":
-                        return Ed25519PublicKey.from_public_bytes(x)
+                        public_key = Ed25519PublicKey.from_public_bytes(x)
+                        OKPAlgorithm._check_ed25519_public_key(public_key)
+                        return public_key
                     return Ed448PublicKey.from_public_bytes(x)
                 d = base64url_decode(obj.get("d"))
                 private_key: Ed25519PrivateKey | Ed448PrivateKey
