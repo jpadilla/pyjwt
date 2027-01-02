@@ -29,7 +29,7 @@ from .exceptions import (
 from .jwks_client import PyJWKClient
 from .warnings import InsecureAlgorithmsWarning, InsecureKeyLengthWarning
 
-__version__ = "2.15.1"
+__version__ = "2.16.0"
 
 __title__ = "PyJWT"
 __description__ = "JSON Web Token implementation in Python"
