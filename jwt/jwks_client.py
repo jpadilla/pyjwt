@@ -6,6 +6,7 @@ import math
 import threading
 import time
 import urllib.request
+from collections.abc import Mapping
 from functools import lru_cache
 from ssl import SSLContext
 from typing import Any
@@ -60,9 +61,9 @@ class PyJWKClient:
           Defaults to ``300`` (5 minutes). Must be greater than 0.
 
         Unknown key IDs can trigger one forced refresh after the cooldown
-        period configured by ``cooldown_duration``. Every successful fetch
-        starts this cooldown, including the initial fetch and cache-expiry
-        fetches. A newly rotated key may therefore wait for the cooldown
+        period configured by ``cooldown_duration``. Every fetch that updates
+        the JWK Set cache starts this cooldown, including the initial fetch
+        and cache-expiry fetches. A newly rotated key may therefore wait for the cooldown
         period before it is fetched; set ``cooldown_duration`` to ``0`` to
         disable this behavior. The cooldown is bypassed when
         ``cache_jwk_set`` is ``False``.
@@ -126,6 +127,11 @@ class PyJWKClient:
         self.cooldown_duration = cooldown_duration
         self._last_successful_fetch: float | None = None
         self._client_lock = threading.RLock()
+        # Counts the unknown-kid refreshes that have finished, failed or not.
+        self._refreshes = 0
+        # Counts the key set reads under the lock that raised. On an empty
+        # or expired cache, such a read is a failed fetch.
+        self._failed_reads = 0
 
         if cache_jwk_set:
             # Init jwt set cache with default or given lifespan.
@@ -148,8 +154,11 @@ class PyJWKClient:
         """Fetch the JWK Set from the JWKS endpoint.
 
         Makes an HTTP request to the configured ``uri`` and returns the
-        parsed JSON response. If the JWK Set cache is enabled, the
-        response is stored in the cache.
+        parsed JSON response. It does not write the JWK Set cache or start
+        the refresh cooldown: :meth:`get_jwk_set` caches the key set it
+        builds from the value this method returns, so an override can
+        filter or reject the response before anything is cached. Call
+        ``get_jwk_set(refresh=True)`` to warm or refresh the cache.
 
         :returns: The parsed JWK Set as a dictionary.
         :raises PyJWKClientConnectionError: If the HTTP request fails.
@@ -173,18 +182,17 @@ class PyJWKClient:
                 f'Fail to fetch data from the url, err: "{e}"'
             ) from e
 
-        # Validate the payload before it reaches the cache, so an endpoint
-        # returning something that isn't a JSON object is reported as such
-        # rather than as a malformed JWK Set.
+        # Report an endpoint returning something that isn't a JSON object as
+        # such, rather than as a malformed JWK Set.
         jwk_set = self._as_jwk_set_payload(jwk_set)
 
-        # Only update the cache on a successful fetch. Writing in a
-        # `finally` block with `jwk_set=None` on error clears any
-        # previously-cached JWKS, turning a transient outage into a cache
-        # wipe that breaks legitimate auth.
+        # Reject a response without usable keys here, as before the cache
+        # write moved to `get_jwk_set()`, so an override calling
+        # `super().fetch_data()` still gets `PyJWKSetError` for it. The
+        # parsed result is discarded: nothing is cached here.
         if self.jwk_set_cache is not None:
-            self.jwk_set_cache.put(jwk_set)
-        self._last_successful_fetch = time.monotonic()
+            PyJWKSet.from_dict(jwk_set)
+
         return jwk_set
 
     def get_jwk_set(self, refresh: bool = False) -> PyJWKSet:
@@ -197,6 +205,8 @@ class PyJWKClient:
         :rtype: PyJWKSet
         :raises PyJWKClientError: If the endpoint does not return a JSON
             object.
+        :raises PyJWKSetError: If the fetched JWK Set contains no usable
+            keys.
         """
         data = None
         fetched = False
@@ -215,12 +225,14 @@ class PyJWKClient:
         else:
             jwk_set = PyJWKSet.from_dict(self._as_jwk_set_payload(data))
 
-        # `fetch_data()` caches the payload it received from the endpoint,
-        # but a subclass may filter or transform it before returning. Cache
-        # the value actually being returned, so later cache hits serve the
-        # same key set as this call rather than the pre-transform one.
+        # This is the only write to the JWK Set cache. It happens after
+        # `fetch_data()`, which an override may use to filter, transform or
+        # reject the response, has returned and its result has parsed. A
+        # failed fetch or parse leaves the cache as it was, so a previously
+        # cached key set is kept, and doesn't start the refresh cooldown.
         if fetched and self.jwk_set_cache is not None:
             self.jwk_set_cache.put(jwk_set)
+            self._last_successful_fetch = time.monotonic()
 
         return jwk_set
 
@@ -234,8 +246,9 @@ class PyJWKClient:
     def get_signing_keys(self, refresh: bool = False) -> list[PyJWK]:
         """Return all signing keys from the JWK Set.
 
-        Filters the JWK Set to keys whose ``use`` is ``"sig"`` (or
-        unspecified) and that have a ``kid``.
+        Filters the JWK Set to keys that have a ``kid``, whose ``use`` is
+        ``"sig"`` (or unspecified), and whose ``key_ops``, if present and
+        not null, is a list of distinct strings that includes ``"verify"``.
 
         :param refresh: Force a fresh fetch from the endpoint, bypassing
             the cache.
@@ -252,7 +265,9 @@ class PyJWKClient:
         signing_keys = [
             jwk_set_key
             for jwk_set_key in jwk_set.keys
-            if jwk_set_key.public_key_use in ["sig", None] and jwk_set_key.key_id
+            if jwk_set_key.public_key_use in ["sig", None]
+            and PyJWKClient._key_ops_allow_verify(jwk_set_key)
+            and jwk_set_key.key_id
         ]
 
         if not signing_keys:
@@ -260,12 +275,32 @@ class PyJWKClient:
 
         return signing_keys
 
+    @staticmethod
+    def _key_ops_allow_verify(jwk: PyJWK) -> bool:
+        jwk_data = getattr(jwk, "_jwk_data", None)
+        if not isinstance(jwk_data, Mapping):
+            return True
+        key_ops = jwk_data.get("key_ops")
+        # A null key_ops counts as absent, like a null use.
+        if key_ops is None:
+            return True
+        # A key_ops that isn't a list of distinct strings doesn't allow verify.
+        return (
+            isinstance(key_ops, list)
+            and all(isinstance(op, str) for op in key_ops)
+            and len(set(key_ops)) == len(key_ops)
+            and "verify" in key_ops
+        )
+
     def get_signing_key(self, kid: str) -> PyJWK:
         """Return the signing key matching the given ``kid``.
 
         If no match is found in the current JWK Set, the set is refreshed
         from the endpoint and the lookup is retried once when the refresh
-        cooldown permits it.
+        cooldown permits it. A lookup the cached JWK Set answers doesn't
+        wait for a refresh. With the JWK Set cache enabled, lookups that
+        wait for a fetch to finish use its result instead of fetching
+        again, even when it failed.
 
         :param kid: The key ID to look up.
         :type kid: str
@@ -274,8 +309,36 @@ class PyJWKClient:
         :raises PyJWKClientError: If no matching key is found after
             refreshing.
         """
+        refreshes = self._refreshes
+        failed_reads = self._failed_reads
+
+        # A refresh holds the lock while it fetches. A lookup the cached JWK
+        # Set can answer doesn't wait for it.
+        if self.jwk_set_cache is not None and self.jwk_set_cache.get() is not None:
+            signing_key = self.match_kid(self.get_signing_keys(), kid)
+            if signing_key:
+                return signing_key
+
         with self._client_lock:
-            signing_keys = self.get_signing_keys()
+            # A read that found the cache empty or expired and failed for
+            # another lookup while this one waited for the lock was this
+            # lookup's fetch too. If the cache is still empty, don't repeat
+            # it. A failed refresh doesn't count here: a `get_jwk_set()`
+            # override that keeps its own cache can still answer after one.
+            if (
+                self._failed_reads != failed_reads
+                and self.jwk_set_cache is not None
+                and self.jwk_set_cache.get() is None
+            ):
+                raise PyJWKClientConnectionError(
+                    "Fail to fetch data from the url: the fetch this lookup "
+                    "waited for failed"
+                )
+            try:
+                signing_keys = self.get_signing_keys()
+            except BaseException:
+                self._failed_reads += 1
+                raise
             signing_key = self.match_kid(signing_keys, kid)
 
             if not signing_key:
@@ -285,8 +348,14 @@ class PyJWKClient:
                     and time.monotonic() - self._last_successful_fetch
                     < self.cooldown_duration
                 )
-                if not cooling_down:
-                    signing_keys = self.get_signing_keys(refresh=True)
+                # A refresh that finished while this lookup waited for the
+                # lock already fetched for it, whether it succeeded or not,
+                # so lookups queued behind a refresh don't each fetch.
+                if not cooling_down and self._refreshes == refreshes:
+                    try:
+                        signing_keys = self.get_signing_keys(refresh=True)
+                    finally:
+                        self._refreshes += 1
                     self._last_successful_fetch = time.monotonic()
                     signing_key = self.match_kid(signing_keys, kid)
 

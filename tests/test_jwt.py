@@ -12,7 +12,7 @@ def test_encode_decode() -> None:
     """
     payload = {"iss": "jeff", "exp": utc_timestamp() + 15, "claim": "insanity"}
 
-    secret = "secret"
+    secret = jwt.Key.from_secret("secret", "HS256")
     jwt_message = jwt.encode(payload, secret, algorithm="HS256")
     decoded_payload = jwt.decode(jwt_message, secret, algorithms=["HS256"])
 

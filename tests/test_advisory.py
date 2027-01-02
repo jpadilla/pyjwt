@@ -3,6 +3,7 @@ import pytest
 import jwt
 from jwt.algorithms import get_default_algorithms
 from jwt.exceptions import InvalidKeyError
+from jwt.warnings import InsecureAlgorithmsWarning
 
 from .utils import crypto_required
 
@@ -53,14 +54,16 @@ class TestAdvisory:
 
         algorithm_names = list(get_default_algorithms())
 
-        # Both of the jwt tokens are validated as valid
-        jwt.decode(
-            encoded_good,
-            pub_key_bytes,
-            algorithms=algorithm_names,
-        )
+        # Both of the jwt tokens are validated as valid. The algorithms list
+        # deliberately mixes HMAC and asymmetric algorithms, which warns.
+        with pytest.warns(InsecureAlgorithmsWarning):
+            jwt.decode(
+                encoded_good,
+                pub_key_bytes,
+                algorithms=algorithm_names,
+            )
 
-        with pytest.raises(InvalidKeyError):
+        with pytest.raises(InvalidKeyError), pytest.warns(InsecureAlgorithmsWarning):
             jwt.decode(
                 encoded_bad,
                 pub_key_bytes,
@@ -104,14 +107,16 @@ class TestAdvisory:
         encoded_bad = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0ZXN0IjoxMjM0fQ.5eYfbrbeGYmWfypQ6rMWXNZ8bdHcqKng5GPr9MJZITU"
 
         algorithm_names = list(get_default_algorithms())
-        # Both of the jwt tokens are validated as valid
-        jwt.decode(
-            encoded_good,
-            ssh_key_bytes,
-            algorithms=algorithm_names,
-        )
+        # Both of the jwt tokens are validated as valid. The algorithms list
+        # deliberately mixes HMAC and asymmetric algorithms, which warns.
+        with pytest.warns(InsecureAlgorithmsWarning):
+            jwt.decode(
+                encoded_good,
+                ssh_key_bytes,
+                algorithms=algorithm_names,
+            )
 
-        with pytest.raises(InvalidKeyError):
+        with pytest.raises(InvalidKeyError), pytest.warns(InsecureAlgorithmsWarning):
             jwt.decode(
                 encoded_bad,
                 ssh_key_bytes,

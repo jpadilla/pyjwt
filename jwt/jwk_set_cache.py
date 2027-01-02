@@ -36,12 +36,14 @@ class JWKSetCache:
         if self.jwk_set_with_timestamp is None or self.is_expired():
             return None
 
-        return self.jwk_set_with_timestamp.get_jwk_set()
+        # Another thread may clear the cache at any time; read the entry once.
+        entry = self.jwk_set_with_timestamp
+        return None if entry is None else entry.get_jwk_set()
 
     def is_expired(self) -> bool:
+        entry = self.jwk_set_with_timestamp
         return (
-            self.jwk_set_with_timestamp is not None
+            entry is not None
             and self.lifespan > -1
-            and time.monotonic()
-            > self.jwk_set_with_timestamp.get_timestamp() + self.lifespan
+            and time.monotonic() > entry.get_timestamp() + self.lifespan
         )

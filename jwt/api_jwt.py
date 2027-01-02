@@ -4,11 +4,12 @@ import json
 import os
 import warnings
 from calendar import timegm
-from collections.abc import Container, Iterable, Sequence
+from collections.abc import Container, Iterable, Mapping, Sequence
+from collections.abc import Set as AbstractSet
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any, Union, cast
 
-from .api_jws import PyJWS, _ALGORITHM_UNSET, _jws_global_obj
+from .api_jws import PyJWS, _ALGORITHM_UNSET, _caller_stacklevel, _jws_global_obj
 from .exceptions import (
     DecodeError,
     ExpiredSignatureError,
@@ -20,6 +21,7 @@ from .exceptions import (
     InvalidSubjectError,
     MissingRequiredClaimError,
 )
+from .utils import str_like_text
 from .warnings import RemovedInPyjwt3Warning
 
 if TYPE_CHECKING or bool(os.getenv("SPHINX_BUILD", "")):
@@ -33,20 +35,52 @@ if TYPE_CHECKING or bool(os.getenv("SPHINX_BUILD", "")):
 
     from .algorithms import AllowedPrivateKeys, AllowedPublicKeys
     from .api_jwk import PyJWK
+    from .api_key import Key
     from .types import FullOptions, JWKDict, Options, SigOptions
 
-    AllowedPrivateKeyTypes: TypeAlias = Union[AllowedPrivateKeys, PyJWK, str, bytes]
+    AllowedPrivateKeyTypes: TypeAlias = Union[
+        AllowedPrivateKeys, PyJWK, Key, str, bytes
+    ]
     AllowedPublicKeyTypes: TypeAlias = Union[
-        AllowedPublicKeys, PyJWK, JWKDict, str, bytes
+        AllowedPublicKeys, PyJWK, Key, JWKDict, str, bytes
     ]
 
 
+_CLAIM_CHECKS = (
+    "verify_exp",
+    "verify_nbf",
+    "verify_iat",
+    "verify_aud",
+    "verify_iss",
+    "verify_sub",
+    "verify_jti",
+)
+
+
 class PyJWT:
+    # Claim checks the constructor turned off only because verify_signature
+    # was off. A call that checks the signature restores them.
+    _derived_claim_checks: frozenset[str] = frozenset()
+
     def __init__(self, options: Options | None = None) -> None:
+        self._derived_claim_checks = frozenset()
         self.options: FullOptions
-        self.options = self._get_default_options()
+        self.options = defaults = self._get_default_options()
         if options is not None:
+            options = cast("Options", dict(options))
+            # Read what the options name before _merge_options() sees them.
+            unset = [name for name in _CLAIM_CHECKS if name not in options]
+            named = "verify_signature" in options
             self.options = self._merge_options(options)
+            # A falsy verify_signature made _merge_options() turn off the
+            # claim checks the options leave out. Read that from its result
+            # rather than test the value's truth a second time. A check that
+            # is False by default reads the same either way.
+            if named and any(
+                self.options.get(name) is False and defaults.get(name) is not False
+                for name in unset
+            ):
+                self._derived_claim_checks = frozenset(unset)
 
         self._jws = PyJWS(options=self._get_sig_options())
 
@@ -80,15 +114,18 @@ class PyJWT:
 
         merged_options = cast("Options", dict(options))
 
-        # (defensive) set defaults for verify_x to False if verify_signature is False
-        if not merged_options.get("verify_signature", True):
-            merged_options["verify_exp"] = merged_options.get("verify_exp", False)
-            merged_options["verify_nbf"] = merged_options.get("verify_nbf", False)
-            merged_options["verify_iat"] = merged_options.get("verify_iat", False)
-            merged_options["verify_aud"] = merged_options.get("verify_aud", False)
-            merged_options["verify_iss"] = merged_options.get("verify_iss", False)
-            merged_options["verify_sub"] = merged_options.get("verify_sub", False)
-            merged_options["verify_jti"] = merged_options.get("verify_jti", False)
+        # A claim check that is not given defaults to verify_signature.
+        if "verify_signature" in merged_options:
+            if not merged_options["verify_signature"]:
+                for name in _CLAIM_CHECKS:
+                    merged_options.setdefault(name, False)  # type: ignore[misc]
+            elif self._derived_claim_checks:
+                defaults: dict[str, Any] = dict(self._get_default_options())
+                for name in self._derived_claim_checks:
+                    # A check that is off by default stays on if it was
+                    # turned on after construction.
+                    value = defaults[name] or bool(self.options.get(name))
+                    merged_options.setdefault(name, value)  # type: ignore[misc]
         return {**self.options, **merged_options}
 
     def encode(
@@ -104,15 +141,20 @@ class PyJWT:
 
         :param payload: JWT claims, e.g. ``dict(iss=..., aud=..., sub=...)``
         :type payload: dict[str, typing.Any]
-        :param key: a key suitable for the chosen algorithm:
+        :param key: the signing key, a :class:`Key` made with :meth:`Key.load`
+            (for an HMAC secret too) or a :class:`PyJWK`.
 
-            * for **asymmetric algorithms**: PEM-formatted private key, a multiline string
-            * for **symmetric algorithms**: plain string, sufficiently long for security
+            .. note:: Deprecated.
+               Passing any other key, such as a ``str``/``bytes`` secret, PEM
+               or OpenSSH text or a ``cryptography`` key object, emits
+               :class:`~jwt.warnings.RemovedInPyjwt3Warning`. PyJWT 3 raises
+               ``TypeError``. See :doc:`migrating`.
 
-        :type key: str or bytes or PyJWK or :py:class:`jwt.algorithms.AllowedPrivateKeys`
+        :type key: Key or PyJWK
         :param algorithm: algorithm to sign the token with, e.g. ``"ES256"``.
             If ``headers`` includes ``alg``, it will be preferred to this parameter.
-            If ``key`` is a :class:`PyJWK` object, by default the key algorithm will be used.
+            If ``key`` is a :class:`PyJWK` or :class:`Key` object, by default the key algorithm will be used.
+            For a :class:`Key`, a different algorithm raises ``InvalidAlgorithmError``.
         :type algorithm: str or None
         :param headers: additional JWT header fields, e.g. ``dict(kid="my-key-id")``.
         :type headers: dict[str, typing.Any] or None
@@ -200,10 +242,25 @@ class PyJWT:
 
         :param jwt: the token to be decoded
         :type jwt: str or bytes
-        :param key: the key suitable for the allowed algorithm
-        :type key: str or bytes or PyJWK or dict[str, typing.Any] or :py:class:`jwt.algorithms.AllowedPublicKeys`
+        :param key: the verifying key, a :class:`Key` made with
+            :meth:`Key.load` (for an HMAC secret too) or a :class:`PyJWK`.
+
+            .. note:: Deprecated.
+               Passing any other key, such as a ``str``/``bytes`` secret, PEM
+               or OpenSSH text, a JWK ``dict``, or a ``cryptography`` key
+               object, emits :class:`~jwt.warnings.RemovedInPyjwt3Warning`, or
+               :class:`~jwt.warnings.InsecureAlgorithmsWarning` for a
+               ``str``/``bytes`` key with ``algorithms`` that mix HMAC and
+               asymmetric algorithms. PyJWT 3 raises ``TypeError``. No key
+               (the default) is still allowed when ``verify_signature`` is
+               off. See :doc:`migrating`.
+        :type key: Key or PyJWK
 
         :param algorithms: allowed algorithms, e.g. ``["ES256"]``
+            If ``key`` is a :class:`PyJWK` or :class:`Key` object, allowed algorithms will default to the key algorithm.
+            If the key's algorithm was derived from its type because the JWK has no ``alg``,
+            the token may use any algorithm listed here for that key type: ``RS*`` or ``PS*``
+            for an RSA key, ``HS*`` for an ``oct`` key.
 
             .. warning::
 
@@ -217,15 +274,39 @@ class PyJWT:
                ``key``. Make sure not to mix symmetric and asymmetric
                algorithms that interpret the ``key`` in different ways
                (e.g. HS\\* and RS\\*).
+
+            .. note:: Deprecated.
+               Passing a ``str``, such as ``algorithms="HS256"``, emits
+               :class:`~jwt.warnings.RemovedInPyjwt3Warning`. A ``str`` is
+               matched by substring, so ``"ES256K"`` also allows ``ES256``.
+               PyJWT 3 raises ``TypeError``. Pass a list.
         :type algorithms: typing.Sequence[str] or None
 
         :param jwt.types.Options options: extended decoding and validation options
             Refer to :py:class:`jwt.types.Options` for more information.
 
-        :param audience: optional, the value for ``verify_aud`` check
-        :type audience: str or typing.Iterable[str] or None
-        :param issuer: optional, the value for ``verify_iss`` check
-        :type issuer: str or typing.Container[str] or None
+        :param audience: optional, the value for ``verify_aud`` check: a
+            ``str``, or a list, tuple, set or dict of ``str``, one of which the
+            ``aud`` claim must contain. ``bytes`` raises ``TypeError``; other
+            iterables are deprecated and emit
+            :class:`~jwt.warnings.RemovedInPyjwt3Warning`, as for ``issuer``.
+        :type audience: str or list[str] or tuple[str, ...] or set[str] or
+            dict[str, typing.Any] or None
+        :param issuer: optional, the value for ``verify_iss`` check: a
+            ``str``, which the ``iss`` claim must equal, or a list, tuple, set
+            or dict of ``str``, which must contain it. ``bytes``, and a value
+            that is neither a container nor an iterable, raise ``TypeError``;
+            other types are deprecated and emit
+            :class:`~jwt.warnings.RemovedInPyjwt3Warning`;
+            one that equals its own ``str()``, such as a
+            ``collections.UserString``, is compared as that text.
+        :type issuer: str or list[str] or tuple[str, ...] or set[str] or
+            dict[str, typing.Any] or None
+        :param subject: optional, the value for ``verify_sub`` check: a
+            ``str``, which the ``sub`` claim must equal. With any value but
+            ``None``, a token without ``sub`` raises
+            :class:`~jwt.exceptions.MissingRequiredClaimError`.
+        :type subject: str or None
         :param leeway: a time margin in seconds for the expiration check
         :type leeway: float or datetime.timedelta
         :rtype: dict[str, typing.Any]
@@ -258,7 +339,11 @@ class PyJWT:
                 stacklevel=2,
             )
 
-        merged_options = self._merge_options(options)
+        # The claim checks the call doesn't set follow the value that decides
+        # the signature check, whether or not the call names it.
+        call_options = cast("Options", {} if options is None else dict(options))
+        call_options["verify_signature"] = verify_signature
+        merged_options = self._merge_options(call_options)
 
         sig_options: SigOptions = {
             "verify_signature": verify_signature,
@@ -327,11 +412,25 @@ class PyJWT:
 
         :param jwt: the token to be decoded
         :type jwt: str or bytes
-        :param key: the key suitable for the allowed algorithm
-        :type key: str or bytes or PyJWK or dict[str, typing.Any] or :py:class:`jwt.algorithms.AllowedPublicKeys`
+        :param key: the verifying key, a :class:`Key` made with
+            :meth:`Key.load` (for an HMAC secret too) or a :class:`PyJWK`.
+
+            .. note:: Deprecated.
+               Passing any other key, such as a ``str``/``bytes`` secret, PEM
+               or OpenSSH text, a JWK ``dict``, or a ``cryptography`` key
+               object, emits :class:`~jwt.warnings.RemovedInPyjwt3Warning`, or
+               :class:`~jwt.warnings.InsecureAlgorithmsWarning` for a
+               ``str``/``bytes`` key with ``algorithms`` that mix HMAC and
+               asymmetric algorithms. PyJWT 3 raises ``TypeError``. No key
+               (the default) is still allowed when ``verify_signature`` is
+               off. See :doc:`migrating`.
+        :type key: Key or PyJWK
 
         :param algorithms: allowed algorithms, e.g. ``["ES256"]``
-            If ``key`` is a :class:`PyJWK` object, allowed algorithms will default to the key algorithm.
+            If ``key`` is a :class:`PyJWK` or :class:`Key` object, allowed algorithms will default to the key algorithm.
+            If the key's algorithm was derived from its type because the JWK has no ``alg``,
+            the token may use any algorithm listed here for that key type: ``RS*`` or ``PS*``
+            for an RSA key, ``HS*`` for an ``oct`` key.
 
             .. warning::
 
@@ -345,17 +444,39 @@ class PyJWT:
                ``key``. Make sure not to mix symmetric and asymmetric
                algorithms that interpret the ``key`` in different ways
                (e.g. HS\\* and RS\\*).
+
+            .. note:: Deprecated.
+               Passing a ``str``, such as ``algorithms="HS256"``, emits
+               :class:`~jwt.warnings.RemovedInPyjwt3Warning`. A ``str`` is
+               matched by substring, so ``"ES256K"`` also allows ``ES256``.
+               PyJWT 3 raises ``TypeError``. Pass a list.
         :type algorithms: typing.Sequence[str] or None
 
         :param jwt.types.Options options: extended decoding and validation options
             Refer to :py:class:`jwt.types.Options` for more information.
 
-        :param audience: optional, the value for ``verify_aud`` check
-        :type audience: str or typing.Iterable[str] or None
-        :param subject: optional, the value for ``verify_sub`` check
+        :param audience: optional, the value for ``verify_aud`` check: a
+            ``str``, or a list, tuple, set or dict of ``str``, one of which the
+            ``aud`` claim must contain. ``bytes`` raises ``TypeError``; other
+            iterables are deprecated and emit
+            :class:`~jwt.warnings.RemovedInPyjwt3Warning`, as for ``issuer``.
+        :type audience: str or list[str] or tuple[str, ...] or set[str] or
+            dict[str, typing.Any] or None
+        :param subject: optional, the value for ``verify_sub`` check: a
+            ``str``, which the ``sub`` claim must equal. With any value but
+            ``None``, a token without ``sub`` raises
+            :class:`~jwt.exceptions.MissingRequiredClaimError`.
         :type subject: str or None
-        :param issuer: optional, the value for ``verify_iss`` check
-        :type issuer: str or typing.Container[str] or None
+        :param issuer: optional, the value for ``verify_iss`` check: a
+            ``str``, which the ``iss`` claim must equal, or a list, tuple, set
+            or dict of ``str``, which must contain it. ``bytes``, and a value
+            that is neither a container nor an iterable, raise ``TypeError``;
+            other types are deprecated and emit
+            :class:`~jwt.warnings.RemovedInPyjwt3Warning`;
+            one that equals its own ``str()``, such as a
+            ``collections.UserString``, is compared as that text.
+        :type issuer: str or list[str] or tuple[str, ...] or set[str] or
+            dict[str, typing.Any] or None
         :param leeway: a time margin in seconds for the expiration check
         :type leeway: float or datetime.timedelta
         :rtype: dict[str, typing.Any]
@@ -396,7 +517,7 @@ class PyJWT:
             leeway = leeway.total_seconds()
 
         if audience is not None and not isinstance(audience, (str, Iterable)):
-            raise TypeError("audience must be a string, iterable or None")
+            raise TypeError(_type_error("audience"))
 
         self._validate_required_claims(payload, options["require"])
 
@@ -439,14 +560,16 @@ class PyJWT:
     ) -> None:
         """
         Checks whether "sub" if in the payload is valid or not.
-        This is an Optional claim
+        This is an Optional claim, required when ``subject`` is given.
 
         :param payload(dict): The payload which needs to be validated
         :param subject(str): The subject of the token
         """
 
         if "sub" not in payload:
-            return
+            if subject is None:
+                return
+            raise MissingRequiredClaimError("sub")
 
         if not isinstance(payload["sub"], str):
             raise InvalidSubjectError("Subject must be a string")
@@ -528,6 +651,8 @@ class PyJWT:
             # the token has the 'aud' claim
             raise InvalidAudienceError("Invalid audience")
 
+        audience = _expected_values("audience", audience)
+
         if "aud" not in payload or not payload["aud"]:
             # Application specified an audience, but it could not be
             # verified since the token does not contain a claim.
@@ -570,6 +695,8 @@ class PyJWT:
         if issuer is None:
             return
 
+        issuer = _expected_values("issuer", issuer)
+
         if "iss" not in payload:
             raise MissingRequiredClaimError("iss")
 
@@ -580,14 +707,53 @@ class PyJWT:
         if isinstance(issuer, str):
             if iss != issuer:
                 raise InvalidIssuerError("Invalid issuer")
-        else:
-            try:
-                if iss not in issuer:
-                    raise InvalidIssuerError("Invalid issuer")
-            except TypeError:
-                raise InvalidIssuerError(
-                    'Issuer param must be "str" or "Container[str]"'
-                ) from None
+            return
+
+        try:
+            found = iss in issuer
+        except TypeError:
+            raise TypeError(_type_error("issuer")) from None
+        if not found:
+            raise InvalidIssuerError("Invalid issuer")
+
+
+# The types an issuer or audience may be besides ``str``: their ``in`` test
+# and their iteration see their members. PyJWT 3 accepts only these.
+_COLLECTIONS = (list, tuple, AbstractSet, Mapping)
+
+
+def _type_error(name: str) -> str:
+    return f"{name} must be a str, or a list, tuple, set or dict of str"
+
+
+def _expected_values(name: str, value: Any) -> Any:
+    """The ``issuer`` or ``audience`` to check a claim against: a ``str`` to
+    equal, or a collection to search.
+
+    A ``str`` or one of ``_COLLECTIONS`` is returned as it is. ``bytes``, and
+    a value that is neither a container nor an iterable, raise ``TypeError``.
+    Any other value emits ``RemovedInPyjwt3Warning``: one that equals its own
+    ``str()``, such as a ``collections.UserString``, is returned as that text,
+    because its ``in`` test is a substring test and it iterates by character;
+    others are returned as they are.
+    """
+    if isinstance(value, (str, *_COLLECTIONS)):
+        return value
+    if isinstance(value, (bytes, bytearray)) or not isinstance(
+        value, (Container, Iterable)
+    ):
+        raise TypeError(_type_error(name))
+    # PyJWT 3 raises TypeError here instead. The message names only the type,
+    # never the caller's value.
+    warnings.warn(
+        f"{name} should be a str, or a list, tuple, set or dict of str, not "
+        f"{type(value).__name__}. Passing other types is deprecated and will "
+        "raise TypeError in PyJWT 3.",
+        RemovedInPyjwt3Warning,
+        stacklevel=_caller_stacklevel(),
+    )
+    text = str_like_text(value)
+    return value if text is None else text
 
 
 _jwt_global_obj = PyJWT()

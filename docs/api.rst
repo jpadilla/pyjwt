@@ -5,7 +5,7 @@ API Reference
 
 .. autofunction:: encode(payload, key, algorithm="HS256", headers=None, json_encoder=None) -> str
 
-.. autofunction:: decode(jwt, key="", algorithms=None, options=None, audience=None, issuer=None, leeway=0) -> dict[str, typing.Any]
+.. autofunction:: decode(jwt, key="", algorithms=None, options=None, audience=None, subject=None, issuer=None, leeway=0) -> dict[str, typing.Any]
 
 .. autofunction:: decode_complete(jwt, key="", algorithms=None, options=None, verify=None, detached_payload=None, audience=None, issuer=None, subject=None, leeway=0) -> dict[str, typing.Any]
 
@@ -29,6 +29,9 @@ API Reference
 
 .. autoclass:: PyJWKSet
     :members:
+
+.. autoclass:: Key
+    :members: from_secret, load, algorithm_name, Algorithm, prepared
 
 .. autoclass:: PyJWKClient
     :class-doc-from: init

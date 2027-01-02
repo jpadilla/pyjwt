@@ -1,21 +1,27 @@
 import base64
 import json
-from typing import Callable, Union, cast
+import struct
+from typing import Any, Callable, Union, cast
+from unittest import mock
 
 import pytest
 
-from jwt.algorithms import HMACAlgorithm, NoneAlgorithm, has_crypto
+from jwt.algorithms import Algorithm, HMACAlgorithm, NoneAlgorithm, has_crypto
 from jwt.exceptions import InvalidKeyError
 from jwt.utils import base64url_decode
+from jwt.warnings import RemovedInPyjwt3Warning
 
 from .keys import load_ec_pub_key_p_521, load_hmac_key, load_rsa_pub_key
-from .utils import crypto_required, key_path, p192_required
+from .utils import crypto_required, key_path, p192_required, rsa_private_jwk
 
 if has_crypto:
     from cryptography import x509
+    from cryptography.exceptions import UnsupportedAlgorithm
     from cryptography.hazmat.primitives.asymmetric.ec import (
+        SECP256R1,
         EllipticCurvePrivateKey,
         EllipticCurvePublicKey,
+        generate_private_key,
     )
     from cryptography.hazmat.primitives.asymmetric.ed448 import (
         Ed448PrivateKey,
@@ -32,9 +38,19 @@ if has_crypto:
     from cryptography.hazmat.primitives.serialization import (
         Encoding,
         PublicFormat,
+        load_ssh_public_key,
     )
 
     from jwt.algorithms import ECAlgorithm, OKPAlgorithm, RSAAlgorithm, RSAPSSAlgorithm
+
+
+def _assert_cryptography_loads_ssh_public_key(key: bytes) -> None:
+    """Check that the key is one cryptography loads, where this version of
+    cryptography supports its type."""
+    try:
+        assert load_ssh_public_key(key) is not None
+    except UnsupportedAlgorithm:
+        pytest.skip("this cryptography does not load this OpenSSH key type")
 
 
 class TestAlgorithms:
@@ -43,7 +59,102 @@ class TestAlgorithms:
 
         algo = NoneAlgorithm()
         with pytest.raises(ValueError):
-            algo.check_crypto_key_type("key")  # type: ignore[arg-type,unused-ignore]
+            algo.check_crypto_key_type("key")
+
+    @crypto_required
+    def test_check_crypto_key_type_error_names_the_key_classes(self) -> None:
+        """The rejection message must name the expected and the actual class."""
+
+        algo = OKPAlgorithm()
+
+        with pytest.raises(InvalidKeyError) as exc_info:
+            algo.check_crypto_key_type(load_rsa_pub_key())
+
+        message = str(exc_info.value)
+        assert "Ed25519PublicKey" in message
+        assert "RSAPublicKey" in message
+        assert "generator object" not in message
+
+    @crypto_required
+    @pytest.mark.parametrize(
+        "malformed_key",
+        [
+            "ssh-rsa NOTBASE64!!!",
+            "ssh-ed25519 AAAAgarbage",
+            "ecdsa-sha2-nistp256 AAAAgarbage",
+            "-----BEGIN PUBLIC KEY-----\nnotbase64\n-----END PUBLIC KEY-----\n",
+            "-----BEGIN PRIVATE KEY-----\nnotbase64\n-----END PRIVATE KEY-----\n",
+            "hello world",
+        ],
+    )
+    @pytest.mark.parametrize("algorithm_name", ["EC", "OKP", "RSA"])
+    def test_prepare_key_raises_invalid_key_error_for_malformed_keys(
+        self, algorithm_name: str, malformed_key: str
+    ) -> None:
+        """Every algorithm must reject an unparseable key with InvalidKeyError.
+
+        cryptography's loaders raise bare ValueError, which is not a
+        PyJWTError, so leaking it means ``except jwt.PyJWTError`` around
+        ``jwt.decode`` does not catch a bad key.
+        """
+
+        algo: Algorithm
+        if algorithm_name == "EC":
+            algo = ECAlgorithm(ECAlgorithm.SHA256)
+        elif algorithm_name == "OKP":
+            algo = OKPAlgorithm()
+        else:
+            algo = RSAAlgorithm(RSAAlgorithm.SHA256)
+
+        with pytest.raises(InvalidKeyError):
+            algo.prepare_key(malformed_key)
+
+    @crypto_required
+    @pytest.mark.parametrize("algorithm_name", ["EC", "OKP"])
+    def test_prepare_key_keeps_the_underlying_parse_error(
+        self, algorithm_name: str
+    ) -> None:
+        """EC and OKP chain the cause, so the parse failure stays reachable.
+
+        Most of this module raises ``from None``. These two use ``from e`` on
+        purpose, and that should not be "corrected" back to the local habit.
+        """
+
+        algo: Algorithm = (
+            ECAlgorithm(ECAlgorithm.SHA256)
+            if algorithm_name == "EC"
+            else OKPAlgorithm()
+        )
+
+        with pytest.raises(InvalidKeyError) as exc_info:
+            algo.prepare_key("ssh-ed25519 AAAAgarbage")
+
+        assert isinstance(exc_info.value.__cause__, ValueError)
+
+    @crypto_required
+    def test_okp_prepare_key_rejects_unsupported_ssh_key_type(self) -> None:
+        """An SSH key whose type cryptography rejects is still InvalidKeyError.
+
+        cryptography raises UnsupportedAlgorithm here rather than ValueError,
+        so this covers a different handler than the malformed-key cases.
+        """
+
+        key_type = b"ssh-bogus"
+        blob = (
+            struct.pack(">I", len(key_type)) + key_type + struct.pack(">I", 4) + b"xxxx"
+        )
+
+        with pytest.raises(InvalidKeyError) as exc_info:
+            OKPAlgorithm().prepare_key(b"ssh-bogus " + base64.b64encode(blob))
+
+        assert "Unsupported OKP key" in str(exc_info.value)
+
+    @crypto_required
+    def test_okp_prepare_key_rejects_non_utf8_bytes(self) -> None:
+        """Non-UTF-8 bytes are an unparseable key, not a UnicodeDecodeError."""
+
+        with pytest.raises(InvalidKeyError):
+            OKPAlgorithm().prepare_key(b"\xff\xfe\x00bad")
 
     def test_none_algorithm_should_throw_exception_if_key_is_not_none(self) -> None:
         algo = NoneAlgorithm()
@@ -174,6 +285,12 @@ class TestAlgorithms:
 
         with pytest.raises(InvalidKeyError, match="must not be empty"):
             algo.from_jwk({"kty": "oct", "k": ""})
+
+    def test_hmac_from_jwk_should_reject_missing_key(self) -> None:
+        algo = HMACAlgorithm(HMACAlgorithm.SHA256)
+
+        with pytest.raises(InvalidKeyError, match='"k"'):
+            algo.from_jwk({"kty": "oct"})
 
     @pytest.mark.parametrize("empty_key", ["", b""])
     def test_hmac_prepare_key_rejects_empty_key(
@@ -344,6 +461,70 @@ class TestAlgorithms:
 
         with pytest.raises(InvalidKeyError, match="asymmetric key"):
             algo.prepare_key(der_key)
+
+    @crypto_required
+    @pytest.mark.parametrize(
+        "key_type", ["sk-ssh-ed25519@openssh.com", "sk-ecdsa-sha2-nistp256@openssh.com"]
+    )
+    def test_hmac_prepare_key_rejects_security_key_ssh_public_key(
+        self, key_type: str
+    ) -> None:
+        def ssh_string(value: bytes) -> bytes:
+            return len(value).to_bytes(4, "big") + value
+
+        if key_type.startswith("sk-ssh-ed25519"):
+            point = (
+                Ed25519PrivateKey.generate()
+                .public_key()
+                .public_bytes(Encoding.Raw, PublicFormat.Raw)
+            )
+            fields = [point]
+        else:
+            point = (
+                generate_private_key(SECP256R1())
+                .public_key()
+                .public_bytes(Encoding.X962, PublicFormat.UncompressedPoint)
+            )
+            fields = [b"nistp256", point]
+        blob = b"".join(
+            ssh_string(field) for field in [key_type.encode(), *fields, b"ssh:"]
+        )
+        key = key_type.encode() + b" " + base64.b64encode(blob)
+
+        with pytest.raises(InvalidKeyError):
+            HMACAlgorithm(HMACAlgorithm.SHA256).prepare_key(key)
+        _assert_cryptography_loads_ssh_public_key(key)
+
+    @crypto_required
+    def test_hmac_prepare_key_rejects_mldsa44_ed25519_ssh_public_key(self) -> None:
+        def ssh_string(value: bytes) -> bytes:
+            return len(value).to_bytes(4, "big") + value
+
+        ed25519_point = (
+            Ed25519PrivateKey.generate()
+            .public_key()
+            .public_bytes(Encoding.Raw, PublicFormat.Raw)
+        )
+        key_type = b"ssh-mldsa44-ed25519"
+        # An ML-DSA-44 public key is 1312 bytes.
+        blob = ssh_string(key_type) + ssh_string(bytes(1312) + ed25519_point)
+        key = key_type + b" " + base64.b64encode(blob)
+
+        with pytest.raises(InvalidKeyError):
+            HMACAlgorithm(HMACAlgorithm.SHA256).prepare_key(key)
+        _assert_cryptography_loads_ssh_public_key(key)
+
+    def test_hmac_prepare_key_rejects_x509_certificate_pem_label(self) -> None:
+        with open(key_path("testkey_rsa.cer"), "rb") as certificate_file:
+            key = certificate_file.read().replace(
+                b"CERTIFICATE-----", b"X509 CERTIFICATE-----"
+            )
+
+        # Refused with or without cryptography, like the other PEM labels.
+        with pytest.raises(InvalidKeyError):
+            HMACAlgorithm(HMACAlgorithm.SHA256).prepare_key(key)
+        if has_crypto:
+            assert x509.load_pem_x509_certificate(key) is not None
 
     @crypto_required
     def test_hmac_prepare_key_rejects_der_certificate(self) -> None:
@@ -677,28 +858,53 @@ class TestAlgorithms:
                 algo.from_jwk(json.dumps(keydata))
 
     @crypto_required
-    def test_rsa_jwk_private_key_can_recover_prime_factors(self) -> None:
+    def test_rsa_jwk_private_key_without_crt_values_is_invalid(self) -> None:
         algo = RSAAlgorithm(RSAAlgorithm.SHA256)
 
         with open(key_path("jwk_rsa_key.json")) as keyfile:
-            keybytes = keyfile.read()
-            control_key = cast(RSAPrivateKey, algo.from_jwk(keybytes)).private_numbers()
+            keydata = json.loads(keyfile.read())
+        for parameter in ("p", "q", "dp", "dq", "qi"):
+            del keydata[parameter]
 
-            keydata = json.loads(keybytes)
-            delete_these = ["p", "q", "dp", "dq", "qi"]
-            for field in delete_these:
-                del keydata[field]
+        with pytest.raises(InvalidKeyError, match="must include p, q, dp, dq and qi"):
+            algo.from_jwk(json.dumps(keydata))
 
-            parsed_key = cast(
-                RSAPrivateKey, algo.from_jwk(json.dumps(keydata))
-            ).private_numbers()
+    @crypto_required
+    @pytest.mark.parametrize("parameter", ("p", "q", "dp", "dq", "qi"))
+    def test_rsa_jwk_private_key_missing_one_crt_value_is_invalid(
+        self, parameter: str
+    ) -> None:
+        algo = RSAAlgorithm(RSAAlgorithm.SHA256)
 
-        assert control_key.d == parsed_key.d
-        assert control_key.p == parsed_key.p
-        assert control_key.q == parsed_key.q
-        assert control_key.dmp1 == parsed_key.dmp1
-        assert control_key.dmq1 == parsed_key.dmq1
-        assert control_key.iqmp == parsed_key.iqmp
+        with open(key_path("jwk_rsa_key.json")) as keyfile:
+            keydata = json.loads(keyfile.read())
+        del keydata[parameter]
+
+        with pytest.raises(InvalidKeyError, match="must include p, q, dp, dq and qi"):
+            algo.from_jwk(json.dumps(keydata))
+
+    @crypto_required
+    @pytest.mark.parametrize(
+        ("n", "e", "lambda_n"),
+        [
+            pytest.param(2**2203 - 1, 65537, 2**2203 - 2, id="prime"),
+            pytest.param(
+                (2**1279 - 1) ** 2,
+                65537,
+                (2**1279 - 1) * (2**1279 - 2),
+                id="prime-squared",
+            ),
+        ],
+    )
+    def test_rsa_jwk_private_key_without_crt_values_is_rejected_before_factoring(
+        self, n: int, e: int, lambda_n: int
+    ) -> None:
+        # e * d == 1 (mod lambda(n)), but n has no two distinct prime factors,
+        # so p and q could only be searched for, never found.
+        algo = RSAAlgorithm(RSAAlgorithm.SHA256)
+
+        with pytest.raises(InvalidKeyError, match="must include p, q, dp, dq and qi"):
+            algo.from_jwk(rsa_private_jwk(n, e, pow(e, -1, lambda_n)))
 
     @crypto_required
     def test_rsa_jwk_private_key_with_missing_required_values_is_invalid(self) -> None:
@@ -1098,6 +1304,30 @@ class TestOKPAlgorithms:
 
         with pytest.raises(InvalidKeyError):
             OKPAlgorithm.from_jwk(jwk)
+
+    @pytest.mark.parametrize("curve", ("Ed25519", "Ed448"))
+    @pytest.mark.parametrize("key_type", ("pub", "key"))
+    def test_okp_from_jwk_unsupported_curve_raises_invalid_key_error(
+        self, curve: str, key_type: str
+    ) -> None:
+        from cryptography.exceptions import UnsupportedAlgorithm
+
+        error = UnsupportedAlgorithm(f"{curve} is not supported by this backend")
+        key_class: Any = mock.Mock(
+            **{
+                "from_public_bytes.side_effect": error,
+                "from_private_bytes.side_effect": error,
+            }
+        )
+
+        with open(key_path(f"jwk_okp_{key_type}_{curve}.json")) as keyfile:
+            jwk = json.load(keyfile)
+        with mock.patch.multiple(
+            "jwt.algorithms",
+            **{f"{curve}PublicKey": key_class, f"{curve}PrivateKey": key_class},
+        ):
+            with pytest.raises(InvalidKeyError, match="not supported"):
+                OKPAlgorithm.from_jwk(jwk)
 
     hello_world_sig = b"Qxa47mk/azzUgmY2StAOguAd4P7YBLpyCfU3JdbaiWnXM4o4WibXwmIHvNYgN3frtE2fcyd8OYEaOiD/KiwkCg=="
     hello_world_sig_pem = b"9ueQE7PT8uudHIQb2zZZ7tB7k1X3jeTnIfOVvGCINZejrqQbru1EXPeuMlGcQEZrGkLVcfMmr99W/+byxfppAg=="
@@ -1672,6 +1902,63 @@ class TestECCurveValidation:
             with pytest.raises(InvalidKeyError, match="not supported"):
                 algo.prepare_key(keyfile.read())
 
+    @pytest.mark.parametrize(
+        "key_file", ["jwk_ec_pub_secp256k1.json", "jwk_ec_key_secp256k1.json"]
+    )
+    @pytest.mark.parametrize("error_class", ["UnsupportedAlgorithm", "InternalError"])
+    def test_ec_from_jwk_unsupported_curve_raises_invalid_key_error(
+        self, key_file: str, error_class: str
+    ) -> None:
+        """A JWK on a curve the backend can't load should raise InvalidKeyError.
+
+        cryptography raises UnsupportedAlgorithm for such a curve. Releases
+        before 42 raise InternalError instead when OpenSSL knows the curve by
+        name but cannot build it, and then report the curve as unsupported.
+        """
+        from cryptography.exceptions import InternalError, UnsupportedAlgorithm
+        from cryptography.hazmat.backends import default_backend
+
+        error = (
+            UnsupportedAlgorithm("Curve is not supported")
+            if error_class == "UnsupportedAlgorithm"
+            else InternalError("Unknown OpenSSL error.", [])
+        )
+        numbers = mock.Mock(
+            **{"public_key.side_effect": error, "private_key.side_effect": error}
+        )
+
+        with open(key_path(key_file)) as keyfile:
+            jwk = json.load(keyfile)
+        with mock.patch.multiple(
+            "jwt.algorithms",
+            EllipticCurvePublicNumbers=mock.Mock(return_value=numbers),
+            EllipticCurvePrivateNumbers=mock.Mock(return_value=numbers),
+        ):
+            with mock.patch.object(
+                default_backend(),
+                "elliptic_curve_supported",
+                side_effect=lambda curve: curve.name != "secp256k1",
+            ):
+                with pytest.raises(InvalidKeyError, match="not supported"):
+                    ECAlgorithm.from_jwk(jwk)
+
+    def test_ec_from_jwk_propagates_internal_error_on_supported_curve(self) -> None:
+        """Only a curve the backend reports as unsupported is an invalid key."""
+        from cryptography.exceptions import InternalError
+
+        numbers = mock.Mock(
+            **{"public_key.side_effect": InternalError("Unknown OpenSSL error.", [])}
+        )
+
+        with open(key_path("jwk_ec_pub_P-256.json")) as keyfile:
+            jwk = json.load(keyfile)
+        with mock.patch(
+            "jwt.algorithms.EllipticCurvePublicNumbers",
+            mock.Mock(return_value=numbers),
+        ):
+            with pytest.raises(InternalError):
+                ECAlgorithm.from_jwk(jwk)
+
     def test_jwt_encode_decode_rejects_wrong_curve(self) -> None:
         """Integration test: jwt.encode/decode should reject wrong curve keys."""
         import jwt
@@ -1683,7 +1970,7 @@ class TestECCurveValidation:
         assert isinstance(p384_key, EllipticCurvePrivateKey)
 
         # Encoding should fail
-        with pytest.raises(InvalidKeyError):
+        with pytest.raises(InvalidKeyError), pytest.warns(RemovedInPyjwt3Warning):
             jwt.encode({"hello": "world"}, p384_key, algorithm="ES256")
 
         # Create a valid token with P-256 key
@@ -1692,7 +1979,8 @@ class TestECCurveValidation:
 
         assert isinstance(p256_key, EllipticCurvePrivateKey)
 
-        token = jwt.encode({"hello": "world"}, p256_key, algorithm="ES256")
+        with pytest.warns(RemovedInPyjwt3Warning):
+            token = jwt.encode({"hello": "world"}, p256_key, algorithm="ES256")
 
         # Decoding with wrong curve key should fail
         with open(key_path("jwk_ec_pub_P-384.json")) as keyfile:
@@ -1700,7 +1988,7 @@ class TestECCurveValidation:
 
         assert isinstance(p384_pub_key, EllipticCurvePublicKey)
 
-        with pytest.raises(InvalidKeyError):
+        with pytest.raises(InvalidKeyError), pytest.warns(RemovedInPyjwt3Warning):
             jwt.decode(token, p384_pub_key, algorithms=["ES256"])
 
         # Decoding with correct curve key should succeed
@@ -1709,7 +1997,8 @@ class TestECCurveValidation:
 
         assert isinstance(p256_pub_key, EllipticCurvePublicKey)
 
-        decoded = jwt.decode(token, p256_pub_key, algorithms=["ES256"])
+        with pytest.warns(RemovedInPyjwt3Warning):
+            decoded = jwt.decode(token, p256_pub_key, algorithms=["ES256"])
         assert decoded == {"hello": "world"}
 
 
@@ -1840,14 +2129,22 @@ class TestKeyLengthValidation:
 
         jws = jwt.PyJWS()
         with pytest.warns(jwt.InsecureKeyLengthWarning, match="below"):
-            jws.encode(b'{"test":"payload"}', b"short", algorithm="HS256")
+            jws.encode(
+                b'{"test":"payload"}',
+                jwt.Key.from_secret(b"short", "HS256"),
+                algorithm="HS256",
+            )
 
     def test_pyjws_encode_enforces_short_hmac_key(self) -> None:
         import jwt
 
         jws = jwt.PyJWS(options={"enforce_minimum_key_length": True})
         with pytest.raises(InvalidKeyError, match="below"):
-            jws.encode(b'{"test":"payload"}', b"short", algorithm="HS256")
+            jws.encode(
+                b'{"test":"payload"}',
+                jwt.Key.from_secret(b"short", "HS256"),
+                algorithm="HS256",
+            )
 
     def test_pyjws_encode_no_warning_adequate_key(self) -> None:
         import warnings
@@ -1857,7 +2154,11 @@ class TestKeyLengthValidation:
         jws = jwt.PyJWS()
         with warnings.catch_warnings():
             warnings.simplefilter("error", jwt.InsecureKeyLengthWarning)
-            jws.encode(b'{"test":"payload"}', b"a" * 32, algorithm="HS256")
+            jws.encode(
+                b'{"test":"payload"}',
+                jwt.Key.from_secret(b"a" * 32, "HS256"),
+                algorithm="HS256",
+            )
 
     # --- PyJWT integration tests ---
 
@@ -1865,19 +2166,27 @@ class TestKeyLengthValidation:
         import jwt
 
         with pytest.warns(jwt.InsecureKeyLengthWarning):
-            jwt.encode({"hello": "world"}, "short", algorithm="HS256")
+            jwt.encode(
+                {"hello": "world"},
+                jwt.Key.from_secret("short", "HS256"),
+                algorithm="HS256",
+            )
 
     def test_pyjwt_encode_enforces_short_hmac_key(self) -> None:
         import jwt
 
         pyjwt = jwt.PyJWT(options={"enforce_minimum_key_length": True})
         with pytest.raises(InvalidKeyError, match="below"):
-            pyjwt.encode({"hello": "world"}, "short", algorithm="HS256")
+            pyjwt.encode(
+                {"hello": "world"},
+                jwt.Key.from_secret("short", "HS256"),
+                algorithm="HS256",
+            )
 
     def test_pyjwt_decode_enforces_short_hmac_key(self) -> None:
         import jwt
 
-        adequate_key = "a" * 32
+        adequate_key = jwt.Key.from_secret("a" * 32, "HS256")
         token = jwt.encode({"hello": "world"}, adequate_key, algorithm="HS256")
 
         pyjwt = jwt.PyJWT(options={"enforce_minimum_key_length": True})
@@ -1888,7 +2197,9 @@ class TestKeyLengthValidation:
         # Decoding with short key should raise
         pyjwt_enforce = jwt.PyJWT(options={"enforce_minimum_key_length": True})
         with pytest.raises(InvalidKeyError):
-            pyjwt_enforce.decode(token, "short", algorithms=["HS256"])
+            pyjwt_enforce.decode(
+                token, jwt.Key.from_secret("short", "HS256"), algorithms=["HS256"]
+            )
 
     def test_pyjwt_decode_honors_per_call_enforce_minimum_key_length(self) -> None:
         # Regression: per-call options passed to PyJWT.decode() must be
@@ -1897,14 +2208,14 @@ class TestKeyLengthValidation:
         # PyJWS._verify_signature.
         import jwt
 
-        adequate_key = "a" * 32
+        adequate_key = jwt.Key.from_secret("a" * 32, "HS256")
         token = jwt.encode({"hello": "world"}, adequate_key, algorithm="HS256")
 
         # Module-level singleton path with per-call enforcement.
         with pytest.raises(InvalidKeyError, match="below"):
             jwt.decode(
                 token,
-                "short",
+                jwt.Key.from_secret("short", "HS256"),
                 algorithms=["HS256"],
                 options={"enforce_minimum_key_length": True},
             )
@@ -1914,7 +2225,7 @@ class TestKeyLengthValidation:
         with pytest.raises(InvalidKeyError, match="below"):
             pyjwt.decode(
                 token,
-                "short",
+                jwt.Key.from_secret("short", "HS256"),
                 algorithms=["HS256"],
                 options={"enforce_minimum_key_length": True},
             )
@@ -1926,7 +2237,11 @@ class TestKeyLengthValidation:
 
         with warnings.catch_warnings():
             warnings.simplefilter("error", jwt.InsecureKeyLengthWarning)
-            jwt.encode({"hello": "world"}, "a" * 32, algorithm="HS256")
+            jwt.encode(
+                {"hello": "world"},
+                jwt.Key.from_secret("a" * 32, "HS256"),
+                algorithm="HS256",
+            )
 
     def test_global_register_algorithm_works_with_encode(self) -> None:
         """Backward compat: jwt.register_algorithm + jwt.encode use the same JWS."""
@@ -1934,6 +2249,7 @@ class TestKeyLengthValidation:
 
         # This test just verifies the global path still works
         # (register_algorithm and encode share the same JWS instance)
-        token = jwt.encode({"hello": "world"}, "a" * 32, algorithm="HS256")
-        decoded = jwt.decode(token, "a" * 32, algorithms=["HS256"])
+        key = jwt.Key.from_secret("a" * 32, "HS256")
+        token = jwt.encode({"hello": "world"}, key, algorithm="HS256")
+        decoded = jwt.decode(token, key, algorithms=["HS256"])
         assert decoded == {"hello": "world"}

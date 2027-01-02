@@ -30,8 +30,9 @@ Example Usage
 .. doctest::
 
     >>> import jwt
-    >>> encoded_jwt = jwt.encode({"some": "payload"}, "secret", algorithm="HS256")
-    >>> jwt.decode(encoded_jwt, "secret", algorithms=["HS256"])
+    >>> key = jwt.Key.load(b"a-32-byte-or-longer-shared-secret", "HS256")
+    >>> encoded_jwt = jwt.encode({"some": "payload"}, key)
+    >>> jwt.decode(encoded_jwt, key)
     {'some': 'payload'}
 
 See :doc:`Usage Examples <usage>` for more examples.
@@ -47,6 +48,7 @@ Index
     faq
     algorithms
     api
+    migrating
     changelog
 
 .. _`RFC 7519`: https://tools.ietf.org/html/rfc7519
