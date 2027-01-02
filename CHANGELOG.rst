@@ -7,6 +7,13 @@ This project adheres to `Semantic Versioning <https://semver.org/>`__.
 `Unreleased <https://github.com/jpadilla/pyjwt/compare/2.16.0...HEAD>`__
 -------------------------------------------------------------------------
 
+Fixed
+~~~~~
+
+- Accept JWK dictionaries as verification keys in ``PyJWS.decode()`` /
+  ``PyJWS.decode_complete()`` and ``jwt.decode()`` / ``jwt.decode_complete()``
+  (`#851 <https://github.com/jpadilla/pyjwt/issues/851>`__).
+
 `v2.16.0 <https://github.com/jpadilla/pyjwt/compare/2.15.1...2.16.0>`__
 -----------------------------------------------------------------------
 

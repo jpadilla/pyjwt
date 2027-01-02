@@ -36,12 +36,14 @@ if TYPE_CHECKING or bool(os.getenv("SPHINX_BUILD", "")):
     from .algorithms import AllowedPrivateKeys, AllowedPublicKeys
     from .api_jwk import PyJWK
     from .api_key import Key
-    from .types import FullOptions, Options, SigOptions
+    from .types import FullOptions, JWKDict, Options, SigOptions
 
     AllowedPrivateKeyTypes: TypeAlias = Union[
         AllowedPrivateKeys, PyJWK, Key, str, bytes
     ]
-    AllowedPublicKeyTypes: TypeAlias = Union[AllowedPublicKeys, PyJWK, Key, str, bytes]
+    AllowedPublicKeyTypes: TypeAlias = Union[
+        AllowedPublicKeys, PyJWK, Key, JWKDict, str, bytes
+    ]
 
 
 _CLAIM_CHECKS = (
@@ -245,8 +247,8 @@ class PyJWT:
 
             .. note:: Deprecated.
                Passing any other key, such as a ``str``/``bytes`` secret, PEM
-               or OpenSSH text or a ``cryptography`` key object, emits
-               :class:`~jwt.warnings.RemovedInPyjwt3Warning`, or
+               or OpenSSH text, a JWK ``dict``, or a ``cryptography`` key
+               object, emits :class:`~jwt.warnings.RemovedInPyjwt3Warning`, or
                :class:`~jwt.warnings.InsecureAlgorithmsWarning` for a
                ``str``/``bytes`` key with ``algorithms`` that mix HMAC and
                asymmetric algorithms. PyJWT 3 raises ``TypeError``. No key
@@ -390,7 +392,7 @@ class PyJWT:
     def decode(
         self,
         jwt: str | bytes,
-        key: AllowedPublicKeys | PyJWK | Key | str | bytes = "",
+        key: AllowedPublicKeyTypes = "",
         algorithms: Sequence[str] | None = None,
         options: Options | None = None,
         # deprecated arg, remove in pyjwt3
@@ -415,8 +417,8 @@ class PyJWT:
 
             .. note:: Deprecated.
                Passing any other key, such as a ``str``/``bytes`` secret, PEM
-               or OpenSSH text or a ``cryptography`` key object, emits
-               :class:`~jwt.warnings.RemovedInPyjwt3Warning`, or
+               or OpenSSH text, a JWK ``dict``, or a ``cryptography`` key
+               object, emits :class:`~jwt.warnings.RemovedInPyjwt3Warning`, or
                :class:`~jwt.warnings.InsecureAlgorithmsWarning` for a
                ``str``/``bytes`` key with ``algorithms`` that mix HMAC and
                asymmetric algorithms. PyJWT 3 raises ``TypeError``. No key

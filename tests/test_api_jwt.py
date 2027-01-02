@@ -16,7 +16,6 @@ import pytest
 
 import jwt as pyjwt
 from jwt.algorithms import get_default_algorithms
-from jwt.types import FullOptions, Options
 from jwt.api_jwk import PyJWK
 from jwt.api_jwt import PyJWT
 from jwt.exceptions import (
@@ -32,6 +31,7 @@ from jwt.exceptions import (
     InvalidSubjectError,
     MissingRequiredClaimError,
 )
+from jwt.types import FullOptions, Options
 from jwt.utils import base64url_decode, base64url_encode
 from jwt.warnings import RemovedInPyjwt3Warning
 
@@ -2081,3 +2081,16 @@ class TestJWT:
 
         with pytest.raises(InvalidTokenError, match="Unsupported critical extension"):
             jwt.decode(token, secret, algorithms=["HS256"])
+
+    @crypto_required
+    def test_decodes_jwt_with_jwk_dict(self, jwt: PyJWT) -> None:
+        with open(key_path("jwk_ec_key_P-256.json")) as f:
+            priv_jwk = PyJWK.from_dict(json.load(f))
+        with open(key_path("jwk_ec_pub_P-256.json")) as f:
+            pub_jwk_dict = json.load(f)
+
+        payload = {"sub": "1234567890", "name": "Jane Doe"}
+        token = jwt.encode(payload, priv_jwk, algorithm="ES256")
+
+        with pytest.warns(RemovedInPyjwt3Warning):
+            assert jwt.decode(token, pub_jwk_dict, algorithms=["ES256"]) == payload
