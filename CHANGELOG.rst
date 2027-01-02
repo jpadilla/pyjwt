@@ -72,6 +72,18 @@ Deprecated
 Fixed
 ~~~~~
 
+- Raise ``MissingRequiredClaimError`` for a token without a ``sub`` claim
+  when ``decode`` or ``decode_complete`` is given a ``subject``, as for
+  ``issuer`` and ``audience``. Such a token was accepted. Any ``subject``
+  other than ``None`` counts, including ``""``. Without ``subject``, or
+  with ``verify_sub`` off, a missing ``sub`` is still allowed. Code that
+  passes ``subject`` and accepts tokens without ``sub`` must now either
+  stop passing ``subject`` for them or catch the error. That includes code
+  that passes ``decode`` or ``decode_complete`` arguments by position in
+  the 2.9.0 order: since 2.10.0 the value given there as ``issuer`` (in
+  ``decode``) or ``leeway`` (in ``decode_complete``) is taken as
+  ``subject``. Pass those arguments by keyword.
+
 - On a ``PyJWT`` instance created with ``verify_signature: False``, a
   ``decode`` or ``decode_complete`` call that checks the signature now also
   checks ``exp``, ``nbf``, ``iat``, ``aud``, ``iss``, ``sub`` and ``jti``,

@@ -1648,6 +1648,78 @@ class TestJWT:
         decoded = jwt.decode(token, secret, algorithms=["HS256"], subject=None)
         assert decoded["sub"] == "user789"
 
+    @pytest.mark.parametrize("method", ["decode", "decode_complete"])
+    def test_decode_missing_sub_with_subject(self, jwt: PyJWT, method: str) -> None:
+        secret = pyjwt.Key.from_secret("your-256-bit-secret", "HS256")
+        token = jwt.encode({"some": "payload"}, secret, algorithm="HS256")
+
+        with pytest.raises(MissingRequiredClaimError) as exc:
+            getattr(jwt, method)(token, secret, algorithms=["HS256"], subject="user")
+
+        assert exc.value.claim == "sub"
+
+    @pytest.mark.parametrize("subject", ["", 0])
+    def test_decode_missing_sub_with_falsy_subject(
+        self, jwt: PyJWT, subject: Any
+    ) -> None:
+        secret = pyjwt.Key.from_secret("your-256-bit-secret", "HS256")
+        token = jwt.encode({"some": "payload"}, secret, algorithm="HS256")
+
+        with pytest.raises(MissingRequiredClaimError) as exc:
+            jwt.decode(token, secret, algorithms=["HS256"], subject=subject)
+
+        assert exc.value.claim == "sub"
+
+    @pytest.mark.parametrize(
+        ("sub", "subject"), [(None, None), (None, "user"), (123, 123)]
+    )
+    def test_decode_non_string_sub(self, jwt: PyJWT, sub: Any, subject: Any) -> None:
+        secret = pyjwt.Key.from_secret("your-256-bit-secret", "HS256")
+        token = jwt.encode({"sub": sub}, secret, algorithm="HS256")
+
+        with pytest.raises(InvalidSubjectError, match="Subject must be a string"):
+            jwt.decode(token, secret, algorithms=["HS256"], subject=subject)
+
+    def test_decode_missing_sub_with_subject_and_verify_sub_off(
+        self, jwt: PyJWT
+    ) -> None:
+        secret = pyjwt.Key.from_secret("your-256-bit-secret", "HS256")
+        token = jwt.encode({"some": "payload"}, secret, algorithm="HS256")
+
+        decoded = jwt.decode(
+            token,
+            secret,
+            algorithms=["HS256"],
+            subject="user",
+            options={"verify_sub": False},
+        )
+
+        assert "sub" not in decoded
+
+    @pytest.mark.parametrize(
+        ("options", "claim"),
+        [
+            ({"verify_signature": False}, None),
+            ({"verify_signature": False, "verify_sub": True}, "sub"),
+            ({"verify_signature": False, "verify_iss": True}, "iss"),
+        ],
+    )
+    def test_decode_missing_sub_with_subject_without_signature_check(
+        self, jwt: PyJWT, options: Options, claim: Optional[str]
+    ) -> None:
+        secret = pyjwt.Key.from_secret("your-256-bit-secret", "HS256")
+        token = jwt.encode({"some": "payload"}, secret, algorithm="HS256")
+        kwargs = {"subject": "user", "issuer": "urn:me", "options": options}
+
+        if claim is None:
+            assert jwt.decode(token, **kwargs) == {"some": "payload"}  # type: ignore[arg-type]
+            return
+
+        with pytest.raises(MissingRequiredClaimError) as exc:
+            jwt.decode(token, **kwargs)  # type: ignore[arg-type]
+
+        assert exc.value.claim == claim
+
     # -------------------- JTI Claim Tests --------------------
 
     def test_encode_decode_with_valid_jti_claim(self, jwt: PyJWT) -> None:

@@ -300,6 +300,11 @@ class PyJWT:
             ``collections.UserString``, is compared as that text.
         :type issuer: str or list[str] or tuple[str, ...] or set[str] or
             dict[str, typing.Any] or None
+        :param subject: optional, the value for ``verify_sub`` check: a
+            ``str``, which the ``sub`` claim must equal. With any value but
+            ``None``, a token without ``sub`` raises
+            :class:`~jwt.exceptions.MissingRequiredClaimError`.
+        :type subject: str or None
         :param leeway: a time margin in seconds for the expiration check
         :type leeway: float or datetime.timedelta
         :rtype: dict[str, typing.Any]
@@ -455,7 +460,10 @@ class PyJWT:
             :class:`~jwt.warnings.RemovedInPyjwt3Warning`, as for ``issuer``.
         :type audience: str or list[str] or tuple[str, ...] or set[str] or
             dict[str, typing.Any] or None
-        :param subject: optional, the value for ``verify_sub`` check
+        :param subject: optional, the value for ``verify_sub`` check: a
+            ``str``, which the ``sub`` claim must equal. With any value but
+            ``None``, a token without ``sub`` raises
+            :class:`~jwt.exceptions.MissingRequiredClaimError`.
         :type subject: str or None
         :param issuer: optional, the value for ``verify_iss`` check: a
             ``str``, which the ``iss`` claim must equal, or a list, tuple, set
@@ -550,14 +558,16 @@ class PyJWT:
     ) -> None:
         """
         Checks whether "sub" if in the payload is valid or not.
-        This is an Optional claim
+        This is an Optional claim, required when ``subject`` is given.
 
         :param payload(dict): The payload which needs to be validated
         :param subject(str): The subject of the token
         """
 
         if "sub" not in payload:
-            return
+            if subject is None:
+                return
+            raise MissingRequiredClaimError("sub")
 
         if not isinstance(payload["sub"], str):
             raise InvalidSubjectError("Subject must be a string")
