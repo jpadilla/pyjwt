@@ -1305,6 +1305,33 @@ class TestOKPAlgorithms:
         with pytest.raises(InvalidKeyError):
             OKPAlgorithm.from_jwk(jwk)
 
+    @pytest.mark.parametrize(
+        "x",
+        (
+            bytes([1]) + bytes(31),  # identity point
+            bytes(32),  # order-4 point (y = 0)
+            (2**255 - 18).to_bytes(32, "little"),  # non-canonical identity
+        ),
+    )
+    def test_okp_ed25519_jwk_should_reject_small_order_public_key(
+        self, x: bytes
+    ) -> None:
+        jwk = {
+            "kty": "OKP",
+            "crv": "Ed25519",
+            "x": base64.urlsafe_b64encode(x).rstrip(b"=").decode(),
+        }
+        with pytest.raises(InvalidKeyError):
+            OKPAlgorithm.from_jwk(jwk)
+
+    def test_okp_ed25519_verify_should_reject_forged_identity_key(self) -> None:
+        algo = OKPAlgorithm()
+        key = Ed25519PublicKey.from_public_bytes(bytes([1]) + bytes(31))
+        forged = bytes([1]) + bytes(63)  # R = identity, S = 0
+        assert algo.verify(b"admin", key, forged) is False
+        with pytest.raises(InvalidKeyError):
+            algo.prepare_key(key)
+
     @pytest.mark.parametrize("curve", ("Ed25519", "Ed448"))
     @pytest.mark.parametrize("key_type", ("pub", "key"))
     def test_okp_from_jwk_unsupported_curve_raises_invalid_key_error(
