@@ -1050,6 +1050,13 @@ class TestPyJWKClient:
             jwks_client = PyJWKClient(url, lifespan=-1)
             assert jwks_client is None
 
+    @pytest.mark.parametrize("lifespan", [float("nan"), float("inf"), float("-inf")])
+    def test_get_jwt_set_rejects_non_finite_lifespan(self, lifespan: float) -> None:
+        url = "https://dev-87evx9ru.auth0.com/.well-known/jwks.json"
+
+        with pytest.raises(PyJWKClientError, match="Lifespan"):
+            PyJWKClient(url, lifespan=lifespan)
+
     @pytest.mark.parametrize(
         "uri",
         [

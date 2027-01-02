@@ -7,6 +7,14 @@ This project adheres to `Semantic Versioning <https://semver.org/>`__.
 `Unreleased <https://github.com/jpadilla/pyjwt/compare/2.16.0...HEAD>`__
 -------------------------------------------------------------------------
 
+Fixed
+~~~~~
+
+- Reject non-finite ``lifespan`` values (``nan``, ``inf``, ``-inf``) in
+  ``PyJWKClient`` with ``PyJWKClientError`` when ``cache_jwk_set`` is enabled,
+  matching the existing ``cooldown_duration`` validation so a ``nan`` or
+  ``inf`` TTL cannot silently disable JWKS cache expiration.
+
 `v2.16.0 <https://github.com/jpadilla/pyjwt/compare/2.15.1...2.16.0>`__
 -----------------------------------------------------------------------
 
