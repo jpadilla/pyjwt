@@ -1169,6 +1169,132 @@ def test_client_skips_unusable_jwk_set_member(unusable: dict[str, Any]) -> None:
     assert jwt.decode(token, signing_key, algorithms=["HS256"]) == {"sub": "user"}
 
 
+def _hmac_jwk_without_use(**members: Any) -> dict[str, Any]:
+    with open(key_path("jwk_hmac.json")) as keyfile:
+        jwk: dict[str, Any] = json.load(keyfile)
+    del jwk["use"]
+    jwk.update(members)
+    return jwk
+
+
+@pytest.mark.parametrize(
+    "members",
+    [
+        pytest.param({"key_ops": ["encrypt"]}, id="encrypt"),
+        pytest.param({"use": "sig", "key_ops": ["encrypt"]}, id="use-sig-encrypt"),
+        pytest.param({"key_ops": ["sign"]}, id="sign-only"),
+        pytest.param({"key_ops": []}, id="empty"),
+        pytest.param({"key_ops": ["Verify"]}, id="wrong-case"),
+        pytest.param({"key_ops": ["verify "]}, id="trailing-space"),
+        pytest.param({"key_ops": ["unverified"]}, id="similar-word"),
+        pytest.param({"key_ops": ["preverify"]}, id="contains-verify"),
+        pytest.param({"key_ops": "verify"}, id="string-not-list"),
+        pytest.param({"key_ops": {"verify": True}}, id="object"),
+        pytest.param({"key_ops": ["verify", 1]}, id="non-string-member"),
+        pytest.param({"key_ops": ["verify", "verify"]}, id="duplicate-verify"),
+        pytest.param({"key_ops": ["verify", "sign", "sign"]}, id="duplicate-other"),
+    ],
+)
+def test_client_skips_key_whose_key_ops_do_not_allow_verify(
+    members: dict[str, Any],
+) -> None:
+    restricted = _hmac_jwk_without_use(**members)
+    other = _hmac_jwk_without_use(kid="other-key")
+    token = jwt.encode(
+        {"sub": "user"},
+        PyJWK.from_dict(restricted),
+        algorithm="HS256",
+        headers={"kid": restricted["kid"]},
+    )
+    unknown_kid_token = jwt.encode(
+        {"sub": "user"},
+        PyJWK.from_dict(restricted),
+        algorithm="HS256",
+        headers={"kid": "unknown-key"},
+    )
+
+    with mocked_success_response({"keys": [restricted, other]}):
+        jwks_client = PyJWKClient("https://example.test/.well-known/jwks.json")
+        signing_keys = jwks_client.get_signing_keys()
+
+        with pytest.raises(PyJWKClientError) as unknown:
+            jwks_client.get_signing_key_from_jwt(unknown_kid_token)
+        with pytest.raises(PyJWKClientError) as restricted_error:
+            jwks_client.get_signing_key_from_jwt(token)
+
+    assert [key.key_id for key in signing_keys] == ["other-key"]
+    assert type(restricted_error.value) is type(unknown.value)
+    assert str(restricted_error.value) == str(unknown.value).replace(
+        "unknown-key", restricted["kid"]
+    )
+
+
+def test_client_raises_when_only_key_ops_restricted_keys_are_present() -> None:
+    restricted = _hmac_jwk_without_use(key_ops=["encrypt"])
+
+    with mocked_success_response({"keys": [restricted]}):
+        jwks_client = PyJWKClient("https://example.test/.well-known/jwks.json")
+        with pytest.raises(PyJWKClientError, match="did not contain any signing keys"):
+            jwks_client.get_signing_keys()
+
+
+@pytest.mark.parametrize(
+    "members",
+    [
+        pytest.param({}, id="no-key-ops"),
+        pytest.param({"key_ops": ["verify"]}, id="verify"),
+        pytest.param({"key_ops": ["sign", "verify"]}, id="sign-and-verify"),
+        pytest.param({"key_ops": ["verify", "encrypt"]}, id="verify-and-encrypt"),
+        pytest.param({"key_ops": None}, id="null-as-absent"),
+        pytest.param({"use": "sig", "key_ops": ["verify"]}, id="use-sig-and-verify"),
+    ],
+)
+def test_client_keeps_key_whose_key_ops_allow_verify(members: dict[str, Any]) -> None:
+    usable = _hmac_jwk_without_use(**members)
+    token = jwt.encode(
+        {"sub": "user"},
+        PyJWK.from_dict(usable),
+        algorithm="HS256",
+        headers={"kid": usable["kid"]},
+    )
+
+    with mocked_success_response({"keys": [usable]}):
+        jwks_client = PyJWKClient("https://example.test/.well-known/jwks.json")
+        signing_key = jwks_client.get_signing_key_from_jwt(token)
+
+    assert signing_key.key_id == usable["kid"]
+    assert jwt.decode(token, signing_key, algorithms=["HS256"]) == {"sub": "user"}
+
+
+def test_client_lists_keys_without_jwk_data_as_before() -> None:
+    class KeySetDouble:
+        keys = [
+            mock.Mock(
+                spec=["public_key_use", "key_id"], public_key_use=None, key_id="a"
+            ),
+            mock.Mock(public_key_use="sig", key_id="b", _jwk_data=["not", "a", "dict"]),
+        ]
+
+    class Client(PyJWKClient):
+        def get_jwk_set(self, refresh: bool = False) -> Any:
+            return KeySetDouble()
+
+    jwks_client = Client("https://example.test/.well-known/jwks.json")
+
+    assert [key.key_id for key in jwks_client.get_signing_keys()] == ["a", "b"]
+
+
+def test_client_still_skips_enc_key_that_allows_verify() -> None:
+    restricted = _hmac_jwk_without_use(use="enc", key_ops=["verify"])
+    other = _hmac_jwk_without_use(kid="other-key")
+
+    with mocked_success_response({"keys": [restricted, other]}):
+        jwks_client = PyJWKClient("https://example.test/.well-known/jwks.json")
+        signing_keys = jwks_client.get_signing_keys()
+
+    assert [key.key_id for key in signing_keys] == ["other-key"]
+
+
 @crypto_required
 @pytest.mark.parametrize("declared_alg", [None, "RS256"])
 def test_client_key_without_alg_verifies_listed_algorithm(

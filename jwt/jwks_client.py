@@ -6,6 +6,7 @@ import math
 import threading
 import time
 import urllib.request
+from collections.abc import Mapping
 from functools import lru_cache
 from ssl import SSLContext
 from typing import Any
@@ -245,8 +246,9 @@ class PyJWKClient:
     def get_signing_keys(self, refresh: bool = False) -> list[PyJWK]:
         """Return all signing keys from the JWK Set.
 
-        Filters the JWK Set to keys whose ``use`` is ``"sig"`` (or
-        unspecified) and that have a ``kid``.
+        Filters the JWK Set to keys that have a ``kid``, whose ``use`` is
+        ``"sig"`` (or unspecified), and whose ``key_ops``, if present and
+        not null, is a list of distinct strings that includes ``"verify"``.
 
         :param refresh: Force a fresh fetch from the endpoint, bypassing
             the cache.
@@ -263,13 +265,32 @@ class PyJWKClient:
         signing_keys = [
             jwk_set_key
             for jwk_set_key in jwk_set.keys
-            if jwk_set_key.public_key_use in ["sig", None] and jwk_set_key.key_id
+            if jwk_set_key.public_key_use in ["sig", None]
+            and PyJWKClient._key_ops_allow_verify(jwk_set_key)
+            and jwk_set_key.key_id
         ]
 
         if not signing_keys:
             raise PyJWKClientError("The JWKS endpoint did not contain any signing keys")
 
         return signing_keys
+
+    @staticmethod
+    def _key_ops_allow_verify(jwk: PyJWK) -> bool:
+        jwk_data = getattr(jwk, "_jwk_data", None)
+        if not isinstance(jwk_data, Mapping):
+            return True
+        key_ops = jwk_data.get("key_ops")
+        # A null key_ops counts as absent, like a null use.
+        if key_ops is None:
+            return True
+        # A key_ops that isn't a list of distinct strings doesn't allow verify.
+        return (
+            isinstance(key_ops, list)
+            and all(isinstance(op, str) for op in key_ops)
+            and len(set(key_ops)) == len(key_ops)
+            and "verify" in key_ops
+        )
 
     def get_signing_key(self, kid: str) -> PyJWK:
         """Return the signing key matching the given ``kid``.

@@ -84,6 +84,17 @@ Fixed
   ``decode``) or ``leeway`` (in ``decode_complete``) is taken as
   ``subject``. Pass those arguments by keyword.
 
+- ``PyJWKClient.get_signing_keys()``, and the lookups that use it, skip a
+  JWK whose ``key_ops`` doesn't allow ``verify``, such as one limited to
+  ``encrypt`` or ``sign``, or an empty list. A JWK whose ``key_ops`` isn't
+  a list of distinct strings is skipped too. A JWK without ``key_ops``, or
+  with ``"key_ops": null``, is kept as before. A public JWK made from
+  ``RSAAlgorithm.to_jwk()`` of a private key by removing the private
+  members keeps ``"key_ops": ["sign"]``, so it is now skipped: remove
+  ``key_ops`` or set it to ``["verify"]`` when publishing it. A token whose
+  ``kid`` names a skipped key is handled like one with an unknown ``kid``.
+  ``PyJWK`` and ``PyJWKSet`` don't check ``key_ops``.
+
 - On a ``PyJWT`` instance created with ``verify_signature: False``, a
   ``decode`` or ``decode_complete`` call that checks the signature now also
   checks ``exp``, ``nbf``, ``iat``, ``aud``, ``iss``, ``sub`` and ``jti``,
