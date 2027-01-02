@@ -55,8 +55,7 @@ def from_base64url_uint(val: Union[bytes, str]) -> int:
 
 
 def number_to_bytes(num: int, num_bytes: int) -> bytes:
-    padded_hex = "%0*x" % (2 * num_bytes, num)
-    return binascii.a2b_hex(padded_hex.encode("ascii"))
+    return num.to_bytes(num_bytes, "big", signed=False)
 
 
 def bytes_to_number(string: bytes) -> int:
