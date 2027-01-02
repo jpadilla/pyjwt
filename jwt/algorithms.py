@@ -21,6 +21,7 @@ from typing import (
 from .exceptions import InvalidKeyError
 from .types import HashlibHash, JWKDict
 from .utils import (
+    _jwk_label,
     base64url_decode,
     base64url_encode,
     der_to_raw_signature,
@@ -34,7 +35,11 @@ from .utils import (
 
 try:
     from cryptography import x509
-    from cryptography.exceptions import InvalidSignature, UnsupportedAlgorithm
+    from cryptography.exceptions import (
+        InternalError,
+        InvalidSignature,
+        UnsupportedAlgorithm,
+    )
     from cryptography.hazmat.backends import default_backend
     from cryptography.hazmat.primitives import hashes
     from cryptography.hazmat.primitives.asymmetric import padding
@@ -63,10 +68,6 @@ try:
         RSAPrivateNumbers,
         RSAPublicKey,
         RSAPublicNumbers,
-        rsa_crt_dmp1,
-        rsa_crt_dmq1,
-        rsa_crt_iqmp,
-        rsa_recover_prime_factors,
     )
     from cryptography.hazmat.primitives.serialization import (
         Encoding,
@@ -181,6 +182,11 @@ class Algorithm(ABC):
     The interface for an algorithm used to sign and verify tokens.
     """
 
+    #: Whether the algorithm signs with a private key and verifies with a
+    #: public key. ``False`` for HMAC and ``none``. Subclasses must set it to
+    #: ``True`` or ``False``; ``None`` means not declared.
+    is_asymmetric: bool | None = None
+
     # pyjwt-964: Validate to ensure the key passed in was decoded to the correct cryptography key family
     _crypto_key_types: tuple[type[AllowedKeys], ...] | None = None
 
@@ -292,6 +298,8 @@ class NoneAlgorithm(Algorithm):
     operations are required.
     """
 
+    is_asymmetric: bool | None = False
+
     def prepare_key(self, key: str | None) -> None:
         if key == "":
             key = None
@@ -322,6 +330,8 @@ class HMACAlgorithm(Algorithm):
     and the specified hash function.
     """
 
+    is_asymmetric: bool | None = False
+
     SHA256: ClassVar[HashlibHash] = hashlib.sha256
     SHA384: ClassVar[HashlibHash] = hashlib.sha384
     SHA512: ClassVar[HashlibHash] = hashlib.sha512
@@ -349,6 +359,32 @@ class HMACAlgorithm(Algorithm):
             return True
 
     def prepare_key(self, key: str | bytes) -> bytes:
+        """Return ``key`` as bytes for use as an HMAC secret.
+
+        A raw ``str``/``bytes`` key carries no type, so this method refuses
+        input it detects as a key, a certificate or a JWK. Detection is a
+        closed list, documented in full under "HMAC Secrets Given as ``str``
+        or ``bytes``" in the algorithms docs:
+
+        * PEM blocks with one of the listed labels, anywhere in the buffer.
+        * OpenSSH public keys of one of the listed types, only at offset 0.
+        * DER public keys and X.509 certificates, only as an exact parse and
+          only when ``cryptography`` is installed.
+        * JSON containing an object with a ``"kty"`` member, and JSON nested
+          too deeply to parse that starts with ``{``, or starts with ``[``
+          and has a ``"kty"`` member.
+
+        Any other input is used as the secret.
+
+        It does not look for keys wrapped in, or mixed with, other bytes.
+        It is a best-effort guard, not a security boundary: bind a key to
+        its algorithm with :class:`jwt.Key` instead. To use bytes as a
+        secret with no detection at all, declare them with
+        :meth:`jwt.Key.from_secret`.
+
+        :raises InvalidKeyError: if the key is empty, or looks like an
+            asymmetric key, a certificate or a JWK.
+        """
         key_bytes = force_bytes(key)
 
         if len(key_bytes) == 0:
@@ -479,6 +515,9 @@ class HMACAlgorithm(Algorithm):
         if obj.get("kty") != "oct":
             raise InvalidKeyError("Not an HMAC key")
 
+        if "k" not in obj:
+            raise InvalidKeyError('HMAC key should have "k" parameter')
+
         key_bytes = base64url_decode(obj["k"])
         if len(key_bytes) == 0:
             raise InvalidKeyError("HMAC key must not be empty.")
@@ -509,6 +548,8 @@ if has_crypto:
         Performs signing and verification operations using
         RSASSA-PKCS-v1_5 and the specified hash function.
         """
+
+        is_asymmetric: bool | None = True
 
         SHA256: ClassVar[type[hashes.HashAlgorithm]] = hashes.SHA256
         SHA384: ClassVar[type[hashes.HashAlgorithm]] = hashes.SHA384
@@ -636,45 +677,26 @@ if has_crypto:
                         "Unsupported RSA private key: > 2 primes not supported"
                     )
 
-                other_props = ["p", "q", "dp", "dq", "qi"]
-                props_found = [prop in obj for prop in other_props]
-                any_props_found = any(props_found)
-
-                if any_props_found and not all(props_found):
+                # RFC 7518 section 6.3.2 lets a private key omit these, but
+                # recovering p and q from n, e and d costs an amount of work
+                # the key itself controls.
+                if not all(prop in obj for prop in ("p", "q", "dp", "dq", "qi")):
                     raise InvalidKeyError(
-                        "RSA key must include all parameters if any are present besides d"
+                        "RSA private key must include p, q, dp, dq and qi"
                     ) from None
 
-                public_numbers = RSAPublicNumbers(
-                    from_base64url_uint(obj["e"]),
-                    from_base64url_uint(obj["n"]),
+                numbers = RSAPrivateNumbers(
+                    d=from_base64url_uint(obj["d"]),
+                    p=from_base64url_uint(obj["p"]),
+                    q=from_base64url_uint(obj["q"]),
+                    dmp1=from_base64url_uint(obj["dp"]),
+                    dmq1=from_base64url_uint(obj["dq"]),
+                    iqmp=from_base64url_uint(obj["qi"]),
+                    public_numbers=RSAPublicNumbers(
+                        from_base64url_uint(obj["e"]),
+                        from_base64url_uint(obj["n"]),
+                    ),
                 )
-
-                if any_props_found:
-                    numbers = RSAPrivateNumbers(
-                        d=from_base64url_uint(obj["d"]),
-                        p=from_base64url_uint(obj["p"]),
-                        q=from_base64url_uint(obj["q"]),
-                        dmp1=from_base64url_uint(obj["dp"]),
-                        dmq1=from_base64url_uint(obj["dq"]),
-                        iqmp=from_base64url_uint(obj["qi"]),
-                        public_numbers=public_numbers,
-                    )
-                else:
-                    d = from_base64url_uint(obj["d"])
-                    p, q = rsa_recover_prime_factors(
-                        public_numbers.n, d, public_numbers.e
-                    )
-
-                    numbers = RSAPrivateNumbers(
-                        d=d,
-                        p=p,
-                        q=q,
-                        dmp1=rsa_crt_dmp1(d, p),
-                        dmq1=rsa_crt_dmq1(d, q),
-                        iqmp=rsa_crt_iqmp(p, q),
-                        public_numbers=public_numbers,
-                    )
 
                 return numbers.private_key()
             elif "n" in obj and "e" in obj:
@@ -702,6 +724,8 @@ if has_crypto:
         Performs signing and verification operations using
         ECDSA and the specified hash function
         """
+
+        is_asymmetric: bool | None = True
 
         SHA256: ClassVar[type[hashes.HashAlgorithm]] = hashes.SHA256
         SHA384: ClassVar[type[hashes.HashAlgorithm]] = hashes.SHA384
@@ -902,26 +926,38 @@ if has_crypto:
                         "Coords should be 32 bytes for curve secp256k1"
                     )
             else:
-                raise InvalidKeyError(f"Invalid curve: {curve}")
+                raise InvalidKeyError(f"Invalid curve{_jwk_label(obj)}")
 
-            public_numbers = EllipticCurvePublicNumbers(
-                x=int.from_bytes(x, byteorder="big"),
-                y=int.from_bytes(y, byteorder="big"),
-                curve=curve_obj,
-            )
-
-            if "d" not in obj:
-                return public_numbers.public_key()
-
-            d = base64url_decode(obj.get("d"))
-            if len(d) != len(x):
-                raise InvalidKeyError(
-                    "D should be {} bytes for curve {}", len(x), curve
+            try:
+                public_numbers = EllipticCurvePublicNumbers(
+                    x=int.from_bytes(x, byteorder="big"),
+                    y=int.from_bytes(y, byteorder="big"),
+                    curve=curve_obj,
                 )
 
-            return EllipticCurvePrivateNumbers(
-                int.from_bytes(d, byteorder="big"), public_numbers
-            ).private_key()
+                if "d" not in obj:
+                    return public_numbers.public_key()
+
+                d = base64url_decode(obj.get("d"))
+                if len(d) != len(x):
+                    raise InvalidKeyError(
+                        "D should be {} bytes for curve {}", len(x), curve
+                    )
+
+                return EllipticCurvePrivateNumbers(
+                    int.from_bytes(d, byteorder="big"), public_numbers
+                ).private_key()
+            except UnsupportedAlgorithm as e:
+                raise InvalidKeyError(f"Unsupported EC key: {e}") from e
+            except InternalError as e:
+                # cryptography < 42 raises InternalError, not
+                # UnsupportedAlgorithm, for a curve that OpenSSL knows by name
+                # but cannot build. Any other InternalError is not about the key.
+                if default_backend().elliptic_curve_supported(curve_obj):
+                    raise
+                raise InvalidKeyError(
+                    f"Unsupported EC key: curve {curve} is not supported"
+                ) from e
 
     class RSAPSSAlgorithm(RSAAlgorithm):
         """
@@ -960,6 +996,8 @@ if has_crypto:
 
         This class requires ``cryptography>=2.6`` to be installed.
         """
+
+        is_asymmetric: bool | None = True
 
         _crypto_key_types = cast(
             tuple[type[AllowedKeys], ...],
@@ -1119,7 +1157,7 @@ if has_crypto:
 
             curve = obj.get("crv")
             if curve != "Ed25519" and curve != "Ed448":
-                raise InvalidKeyError(f"Invalid curve: {curve}")
+                raise InvalidKeyError(f"Invalid curve{_jwk_label(obj)}")
 
             if "x" not in obj:
                 raise InvalidKeyError('OKP should have "x" parameter')
@@ -1144,5 +1182,7 @@ if has_crypto:
                 ):
                     raise InvalidKeyError("Public key does not match private key")
                 return private_key
+            except UnsupportedAlgorithm as err:
+                raise InvalidKeyError(f"Unsupported OKP key: {err}") from err
             except ValueError as err:
                 raise InvalidKeyError("Invalid key parameter") from err

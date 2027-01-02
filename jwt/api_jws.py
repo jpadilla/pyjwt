@@ -2,17 +2,20 @@ from __future__ import annotations
 
 import binascii
 import json
+import sys
 import warnings
-from collections.abc import Sequence
+from collections.abc import Collection, Container, Iterator, Sequence
 from typing import TYPE_CHECKING, Any
 
 from .algorithms import (
     Algorithm,
+    HMACAlgorithm,
     get_default_algorithms,
     has_crypto,
     requires_cryptography,
 )
 from .api_jwk import PyJWK
+from .api_key import Key
 from .exceptions import (
     DecodeError,
     InvalidAlgorithmError,
@@ -20,14 +23,130 @@ from .exceptions import (
     InvalidSignatureError,
     InvalidTokenError,
 )
-from .utils import base64url_decode, base64url_encode
-from .warnings import InsecureKeyLengthWarning, RemovedInPyjwt3Warning
+from .utils import base64url_decode, base64url_encode, str_like_text
+from .warnings import (
+    InsecureAlgorithmsWarning,
+    InsecureKeyLengthWarning,
+    RemovedInPyjwt3Warning,
+)
 
 if TYPE_CHECKING:
+    from types import FrameType
+
     from .algorithms import AllowedPrivateKeys, AllowedPublicKeys
     from .types import SigOptions
 
 _ALGORITHM_UNSET = object()
+
+_PACKAGE = __name__.partition(".")[0]
+
+
+def _mixes_hmac_and_asymmetric(
+    algorithms: Sequence[str], registry: dict[str, Algorithm]
+) -> bool:
+    """Whether ``algorithms`` admits both an HMAC algorithm and an asymmetric
+    one registered in ``registry``.
+
+    Uses the same ``name in algorithms`` test as the signature check, so a
+    ``str`` matches by substring there and here. An object without its own
+    membership test is not checked, because ``in`` would iterate it and could
+    consume it.
+    """
+    if isinstance(algorithms, Iterator) or not isinstance(algorithms, Container):
+        return False
+    algs = []
+    # A copy, because a membership test or another thread can change the
+    # registry while it is iterated.
+    for name, alg in registry.copy().items():
+        try:
+            if name in algorithms:
+                algs.append(alg)
+        except Exception:
+            # This name cannot be tested. The signature check still applies
+            # its own test to the token's alg.
+            continue
+    return any(isinstance(alg, HMACAlgorithm) for alg in algs) and any(
+        alg.is_asymmetric is True for alg in algs
+    )
+
+
+def _is_raw_key(key: object) -> bool:
+    """Whether ``key`` is key material passed as is, rather than a
+    :class:`Key`, a :class:`PyJWK` or no key at all (``None``, ``""`` or
+    ``b""``).
+
+    Never raises, so a call that worked before still works.
+    """
+    if key is None:
+        return False
+    # Only the built-in types can be "no key". A subclass or a proxy is key
+    # material whatever its __len__ says.
+    if type(key) is str or type(key) is bytes:
+        return len(key) != 0
+    try:
+        return not isinstance(key, (Key, PyJWK))
+    except Exception:
+        # isinstance() reads key.__class__, which a lazy proxy computes.
+        return True
+
+
+def _warn_raw_key() -> None:
+    # PyJWT 3 raises TypeError here instead. The message is fixed text, so
+    # building it never reads the key.
+    warnings.warn(
+        "Passing a key that is not a jwt.Key or PyJWK is deprecated and will "
+        "raise TypeError in PyJWT 3. Use jwt.Key.load(key, algorithm), for an "
+        "HMAC secret too, or a PyJWK.",
+        RemovedInPyjwt3Warning,
+        stacklevel=_caller_stacklevel(),
+    )
+
+
+def _warn_str_algorithms(effect: str) -> None:
+    # PyJWT 3 raises TypeError here instead. The message never includes the
+    # caller's value, so a filter that records each message stays bounded.
+    warnings.warn(
+        "algorithms should be a list of names, such as ['HS256'], not a str. "
+        f"{effect} Passing a str is deprecated and will raise TypeError in "
+        "PyJWT 3.",
+        RemovedInPyjwt3Warning,
+        stacklevel=_caller_stacklevel(),
+    )
+
+
+def _same_algorithm(a: Algorithm, b: Algorithm) -> bool:
+    """Whether ``a`` and ``b`` are the same algorithm: one object, or two
+    objects of one class with equal attributes."""
+    if a is b:
+        return True
+    return (
+        type(a) is type(b)
+        and hasattr(a, "__dict__")
+        and hasattr(b, "__dict__")
+        and vars(a) == vars(b)
+    )
+
+
+def _caller_stacklevel() -> int:
+    """The ``stacklevel`` that points a warning raised by our caller at the
+    first frame outside this package.
+
+    Frames are matched by module name, not file path, so this never touches
+    the file system and works for frozen or bytecode-only installs.
+    """
+    frame = sys._getframe(1)
+    level = 1
+    while frame.f_back is not None and _is_package_frame(frame):
+        frame = frame.f_back
+        level += 1
+    return level
+
+
+def _is_package_frame(frame: FrameType) -> bool:
+    module = frame.f_globals.get("__name__")
+    return isinstance(module, str) and module.partition(".")[0] == _PACKAGE
+
+
 _BASE64URL_ALPHABET = (
     b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
 )
@@ -41,6 +160,11 @@ class PyJWS:
         algorithms: Sequence[str] | None = None,
         options: SigOptions | None = None,
     ) -> None:
+        if isinstance(algorithms, str) or str_like_text(algorithms) is not None:
+            _warn_str_algorithms(
+                "A str is split into characters here, which disables every "
+                "algorithm whose name is longer than one character."
+            )
         self._algorithms = get_default_algorithms()
         self._valid_algs = (
             set(algorithms) if algorithms is not None else set(self._algorithms)
@@ -73,6 +197,17 @@ class PyJWS:
         if not isinstance(alg_obj, Algorithm):
             raise TypeError("Object is not of type `Algorithm`")
 
+        if not isinstance(alg_obj.is_asymmetric, bool):
+            # PyJWT 3 raises TypeError here instead.
+            warnings.warn(
+                f"{type(alg_obj).__name__}.is_asymmetric is "
+                f"{alg_obj.is_asymmetric!r}, not True or False. Registering "
+                "such an Algorithm is deprecated and will raise TypeError in "
+                "PyJWT 3.",
+                RemovedInPyjwt3Warning,
+                stacklevel=2,
+            )
+
         self._algorithms[alg_id] = alg_obj
         self._valid_algs.add(alg_id)
 
@@ -90,6 +225,17 @@ class PyJWS:
 
         del self._algorithms[alg_id]
         self._valid_algs.remove(alg_id)
+
+    def _check_key_algorithm(self, key: Key) -> None:
+        """Refuse a Key whose algorithm is not the one this instance has
+        under the key's algorithm name."""
+        registered = self._algorithms.get(key.algorithm_name)
+        if registered is None or not _same_algorithm(registered, key.Algorithm):
+            raise InvalidAlgorithmError(
+                f"The key's {key.algorithm_name!r} algorithm is not the one "
+                "this instance has under that name. Make the key with "
+                "jws=<this instance>."
+            )
 
     def get_algorithms(self) -> list[str]:
         """
@@ -123,23 +269,26 @@ class PyJWS:
     def encode(
         self,
         payload: bytes,
-        key: AllowedPrivateKeys | PyJWK | str | bytes,
+        key: AllowedPrivateKeys | PyJWK | Key | str | bytes,
         algorithm: str | None = _ALGORITHM_UNSET,  # type: ignore[assignment]
         headers: dict[str, Any] | None = None,
         json_encoder: type[json.JSONEncoder] | None = None,
         is_payload_detached: bool = False,
         sort_headers: bool = True,
     ) -> str:
+        if _is_raw_key(key):
+            _warn_raw_key()
+
         segments: list[bytes] = []
 
         # declare a new var to narrow the type for type checkers
         if algorithm is _ALGORITHM_UNSET:
-            if isinstance(key, PyJWK):
+            if isinstance(key, (PyJWK, Key)):
                 algorithm_ = key.algorithm_name
             else:
                 algorithm_ = "HS256"
         elif algorithm is None:
-            if isinstance(key, PyJWK):
+            if isinstance(key, (PyJWK, Key)):
                 algorithm_ = key.algorithm_name
             else:
                 algorithm_ = "none"
@@ -156,12 +305,25 @@ class PyJWS:
             if headers_b64 is False:
                 is_payload_detached = True
 
+        if isinstance(key, Key):
+            # A falsy header alg is skipped above but still written into the
+            # token by header.update(headers), so check it as given.
+            if headers and "alg" in headers:
+                algorithm_ = headers["alg"]
+        if isinstance(key, Key) and algorithm_ != key.algorithm_name:
+            raise InvalidAlgorithmError(
+                f"Algorithm {algorithm_!r} does not match the key's "
+                f"algorithm {key.algorithm_name!r}"
+            )
+
         # Header
         header: dict[str, Any] = {"typ": self.header_typ, "alg": algorithm_}
 
         if headers:
             self._validate_headers(headers, encoding=True)
             header.update(headers)
+            # A falsy header alg is ignored above, so keep the alg that signs.
+            header["alg"] = algorithm_
 
         if not header["typ"]:
             del header["typ"]
@@ -196,19 +358,28 @@ class PyJWS:
         # Segments
         signing_input = b".".join(segments)
 
-        alg_obj = self.get_algorithm_by_name(algorithm_)
-        if isinstance(key, PyJWK):
-            key = key.key
-        key = alg_obj.prepare_key(key)
+        prepared_key: Any
+        if isinstance(key, Key):
+            if key.algorithm_name not in self._valid_algs:
+                raise NotImplementedError("Algorithm not supported")
+            self._check_key_algorithm(key)
+            alg_obj = key.Algorithm
+            # Already prepared by Key.from_secret() or Key.load().
+            prepared_key = key.prepared
+        else:
+            alg_obj = self.get_algorithm_by_name(algorithm_)
+            if isinstance(key, PyJWK):
+                key = key.key
+            prepared_key = alg_obj.prepare_key(key)
 
-        key_length_msg = alg_obj.check_key_length(key)
+        key_length_msg = alg_obj.check_key_length(prepared_key)
         if key_length_msg:
             if self.options.get("enforce_minimum_key_length", False):
                 raise InvalidKeyError(key_length_msg)
             else:
                 warnings.warn(key_length_msg, InsecureKeyLengthWarning, stacklevel=2)
 
-        signature = alg_obj.sign(signing_input, key)
+        signature = alg_obj.sign(signing_input, prepared_key)
 
         segments.append(base64url_encode(signature))
 
@@ -222,7 +393,7 @@ class PyJWS:
     def decode_complete(
         self,
         jwt: str | bytes,
-        key: AllowedPublicKeys | PyJWK | str | bytes = "",
+        key: AllowedPublicKeys | PyJWK | Key | str | bytes = "",
         algorithms: Sequence[str] | None = None,
         options: SigOptions | None = None,
         detached_payload: bytes | None = None,
@@ -244,9 +415,40 @@ class PyJWS:
 
         verify_signature = merged_options["verify_signature"]
 
-        if verify_signature and not algorithms and not isinstance(key, PyJWK):
+        if self._is_raw_key_with_mixed_algorithms(key, algorithms, verify_signature):
+            # One warning, not this and the raw-key one. PyJWT 3 raises
+            # TypeError for every raw key, so for this case too.
+            warnings.warn(
+                "Passing a str/bytes key with an algorithms list that mixes HMAC and "
+                "asymmetric algorithms lets the token's alg header decide how the "
+                "key is used. Raw keys are deprecated and will raise TypeError in "
+                "PyJWT 3. Use jwt.Key.load(key, algorithm) to bind the key to "
+                "one algorithm.",
+                InsecureAlgorithmsWarning,
+                stacklevel=_caller_stacklevel(),
+            )
+        elif _is_raw_key(key):
+            _warn_raw_key()
+
+        if isinstance(algorithms, str) or str_like_text(algorithms) is not None:
+            _warn_str_algorithms(
+                "A str is matched by substring, so algorithms='ES256K' also "
+                "allows 'ES256'."
+            )
+
+        if verify_signature and not algorithms and not isinstance(key, (PyJWK, Key)):
             raise DecodeError(
                 'It is required that you pass in a value for the "algorithms" argument when calling decode().'
+            )
+
+        if algorithms is not None and not isinstance(algorithms, Collection):
+            # PyJWT 3 raises TypeError here instead.
+            warnings.warn(
+                "algorithms should be a collection, such as a list, tuple or "
+                f"set, not {type(algorithms).__name__}. Passing other objects is "
+                "deprecated and will raise TypeError in PyJWT 3.",
+                RemovedInPyjwt3Warning,
+                stacklevel=_caller_stacklevel(),
             )
 
         payload, signing_input, header, signature = self._load(jwt)
@@ -293,7 +495,7 @@ class PyJWS:
     def decode(
         self,
         jwt: str | bytes,
-        key: AllowedPublicKeys | PyJWK | str | bytes = "",
+        key: AllowedPublicKeys | PyJWK | Key | str | bytes = "",
         algorithms: Sequence[str] | None = None,
         options: SigOptions | None = None,
         detached_payload: bytes | None = None,
@@ -311,6 +513,21 @@ class PyJWS:
             jwt, key, algorithms, options, detached_payload=detached_payload
         )
         return decoded["payload"]
+
+    def _is_raw_key_with_mixed_algorithms(
+        self,
+        key: object,
+        algorithms: Sequence[str] | None,
+        verify_signature: bool,
+    ) -> bool:
+        """Whether this decode lets the token's ``alg`` choose between HMAC
+        and an asymmetric family for one untyped ``str``/``bytes`` key."""
+        return bool(
+            verify_signature
+            and isinstance(key, (str, bytes))
+            and algorithms
+            and _mixes_hmac_and_asymmetric(algorithms, self._algorithms)
+        )
 
     def get_unverified_header(self, jwt: str | bytes) -> dict[str, Any]:
         """Returns back the JWT header parameters as a `dict`
@@ -399,13 +616,13 @@ class PyJWS:
         signing_input: bytes,
         header: dict[str, Any],
         signature: bytes,
-        key: AllowedPublicKeys | PyJWK | str | bytes = "",
+        key: AllowedPublicKeys | PyJWK | Key | str | bytes = "",
         algorithms: Sequence[str] | None = None,
         options: SigOptions | None = None,
     ) -> None:
         effective_options = options if options is not None else self.options
 
-        if algorithms is None and isinstance(key, PyJWK):
+        if algorithms is None and isinstance(key, (PyJWK, Key)):
             algorithms = [key.algorithm_name]
         try:
             alg = header["alg"]
@@ -415,18 +632,48 @@ class PyJWS:
         if not alg or (algorithms is not None and alg not in algorithms):
             raise InvalidAlgorithmError("The specified alg value is not allowed")
 
-        if isinstance(key, PyJWK):
-            # The PyJWK has a fixed algorithm bound at construction time.
-            # Verification must use that algorithm, not whatever the token
-            # header advertises, otherwise the caller's allow-list check
-            # above degenerates into a string compare with no behavioural
-            # effect on which algorithm actually verifies the signature.
+        if isinstance(key, Key):
+            if key.algorithm_name not in self._valid_algs:
+                raise InvalidAlgorithmError("Algorithm not supported")
             if alg != key.algorithm_name:
                 raise InvalidAlgorithmError(
                     f"Token algorithm {alg!r} does not match the key's "
                     f"algorithm {key.algorithm_name!r}"
                 )
+            self._check_key_algorithm(key)
             alg_obj = key.Algorithm
+            # Already prepared by Key.from_secret() or Key.load().
+            prepared_key = key.prepared
+        elif isinstance(key, PyJWK):
+            # The PyJWK's algorithm is bound at construction time. Verification
+            # uses that algorithm, or, when the key has no declared algorithm,
+            # another algorithm of the key's type that the caller listed above.
+            # The token header alone never selects the algorithm that verifies
+            # the signature, and the algorithm that does must be enabled on this
+            # instance. A PyJWK whose state was not set by PyJWK.__init__, such
+            # as one unpickled from an earlier release, accepts only its own
+            # algorithm.
+            accepted = getattr(key, "_accepted_algorithms", None)
+            if (
+                alg != key.algorithm_name
+                and isinstance(accepted, frozenset)
+                and alg in accepted
+            ):
+                # Look the algorithm up once, so that unregister_algorithm()
+                # in another thread cannot remove it between check and use.
+                registered = self._algorithms.get(alg)
+                if not isinstance(registered, type(key.Algorithm)):
+                    raise InvalidAlgorithmError("Algorithm not supported")
+                alg_obj = registered
+            else:
+                if key.algorithm_name not in self._valid_algs:
+                    raise InvalidAlgorithmError("Algorithm not supported")
+                if alg != key.algorithm_name:
+                    raise InvalidAlgorithmError(
+                        f"Token algorithm {alg!r} does not match the key's "
+                        f"algorithm {key.algorithm_name!r}"
+                    )
+                alg_obj = key.Algorithm
             prepared_key = alg_obj.prepare_key(key.key)
         else:
             try:

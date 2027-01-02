@@ -20,15 +20,18 @@ class Options(TypedDict, total=False):
 
     .. warning::
 
-        Some claims, such as ``exp``, ``iat``, ``jti``, ``nbf``, and ``sub``,
-        will only be verified if present. Please refer to the documentation below
+        Some claims, such as ``exp``, ``iat``, ``jti``, ``nbf``, and ``sub``
+        (unless ``subject`` is given), will only be verified if present. Please refer to the documentation below
         for which ones, and make sure to include them in the ``require`` param
         if you want to make sure that they are always present (and therefore always verified
         if ``verify_{claim} = True`` for that claim).
     """
 
     verify_signature: bool
-    """Default: ``True``. Verify the JWT cryptographic signature."""
+    """Default: ``True``. Verify the JWT cryptographic signature.
+          The claim checks below that default to ``verify_signature`` use the
+          value given to the decode call, or ``True`` if the call gives none,
+          also on a ``PyJWT`` instance created with ``verify_signature: False``."""
     require: list[str]
     """Default: ``[]``. List of claims that must be present.
           Example: ``require=["exp", "iat", "nbf"]``.
@@ -48,7 +51,7 @@ class Options(TypedDict, total=False):
     verify_nbf: bool
     """Default: ``verify_signature``. Check that ``nbf`` (not before) claim value is in the past (if present in payload). """
     verify_sub: bool
-    """Default: ``verify_signature``. Check that ``sub`` (subject) claim is a string and matches ``subject`` (if present in payload). """
+    """Default: ``verify_signature``. Check that ``sub`` (subject) claim is a string (if present in payload) and matches ``subject``. """
     enforce_minimum_key_length: bool
     """Default: ``False``. Raise :py:class:`jwt.exceptions.InvalidKeyError` instead of warning when keys are below minimum recommended length."""
 

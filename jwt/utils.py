@@ -1,7 +1,9 @@
 import base64
 import binascii
 import re
-from typing import Optional, Union
+from collections.abc import Mapping
+from collections.abc import Set as AbstractSet
+from typing import Any, Optional, Union
 
 try:
     from cryptography.hazmat.primitives.asymmetric.ec import EllipticCurve
@@ -11,6 +13,20 @@ try:
     )
 except ModuleNotFoundError:
     pass
+
+
+def _jwk_label(jwk: dict[str, Any]) -> str:
+    """Name a JWK in an error message by its ``kid``, ``kty`` and ``crv``.
+
+    Only string values are shown, and no other member is: the rest of a JWK
+    can hold private key material.
+    """
+    fields: list[str] = []
+    for name in ("kid", "kty", "crv"):
+        value = jwk.get(name)
+        if isinstance(value, str):
+            fields.append(f"{name}={value!r}")
+    return f" ({', '.join(fields)})" if fields else ""
 
 
 def force_bytes(value: Union[bytes, str]) -> bytes:
@@ -111,6 +127,8 @@ _PEMS = {
     b"SSH2 PUBLIC KEY",
     b"SSH2 ENCRYPTED PRIVATE KEY",
     b"X509 CRL",
+    # An older certificate label that cryptography's PEM loader also accepts.
+    b"X509 CERTIFICATE",
 }
 
 # Accept PEM formatting variants that the cryptography loader accepts, while
@@ -139,8 +157,36 @@ _SSH_KEY_FORMATS = (
     b"ecdsa-sha2-nistp256",
     b"ecdsa-sha2-nistp384",
     b"ecdsa-sha2-nistp521",
+    # Security-key (FIDO) public keys, which cryptography also loads.
+    b"sk-ssh-ed25519@openssh.com",
+    b"sk-ecdsa-sha2-nistp256@openssh.com",
+    # Composite ML-DSA-44 and Ed25519 public keys, which cryptography also
+    # loads.
+    b"ssh-mldsa44-ed25519",
 )
 
 
 def is_ssh_key(key: bytes) -> bool:
     return key.startswith(_SSH_KEY_FORMATS)
+
+
+# Never string-like, so never passed to str() or ==. The ``in`` test and
+# iteration of these collections see their members. bytes never equal their
+# str(), and both warn under ``python -b``.
+_NOT_STR_LIKE = (str, bytes, bytearray, list, tuple, AbstractSet, Mapping)
+
+
+def str_like_text(value: object) -> Optional[str]:
+    """``str(value)`` if ``value`` is string-like: not a ``str``, ``bytes``,
+    list, tuple, set or mapping, and equal to its own ``str()``, as a
+    ``collections.UserString`` or a lazy string is. ``None`` for any other
+    value, also when ``str()`` or ``==`` raises. ``in`` on a ``UserString``
+    or a lazy string is a substring test, and iterating one yields
+    characters."""
+    if isinstance(value, _NOT_STR_LIKE):
+        return None
+    try:
+        text = str(value)
+        return text if value == text else None
+    except Exception:
+        return None

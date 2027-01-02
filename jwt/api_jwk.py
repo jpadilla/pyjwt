@@ -14,30 +14,51 @@ from .exceptions import (
     PyJWTError,
 )
 from .types import JWKDict
+from .utils import _jwk_label
+
+# For a JWK that declares no algorithm, keyed by the algorithm derived from its
+# key type (RS256 for RSA, HS256 for oct): the algorithms a token may use with
+# it when the caller lists them in ``algorithms``. A key whose derived algorithm
+# is not here, such as an EC or OKP key, accepts only that algorithm.
+_ALGORITHMS_BY_DERIVED_ALGORITHM = {
+    "RS256": frozenset({"RS256", "RS384", "RS512", "PS256", "PS384", "PS512"}),
+    "HS256": frozenset({"HS256", "HS384", "HS512"}),
+}
 
 
 class PyJWK:
     def __init__(self, jwk_data: JWKDict, algorithm: str | None = None) -> None:
         """A class that represents a `JSON Web Key <https://www.rfc-editor.org/rfc/rfc7517>`_.
 
+        When neither ``algorithm`` nor the key's ``alg`` names an algorithm,
+        the algorithm is derived from the key type: ``RS256`` for ``RSA``,
+        ``HS256`` for ``oct``, the curve's algorithm for ``EC`` and ``EdDSA``
+        for an ``Ed25519`` ``OKP`` key. Encoding uses that algorithm. When
+        decoding with such a key, a token may also use any other algorithm of
+        the key's type that the ``algorithms`` argument lists: ``RS384``,
+        ``RS512``, ``PS256``, ``PS384`` or ``PS512`` for ``RSA``, and ``HS384``
+        or ``HS512`` for ``oct``. A declared algorithm is the only one accepted.
+
         :param jwk_data: The decoded JWK data.
         :type jwk_data: dict[str, typing.Any]
         :param algorithm: The key algorithm. If not specified, the key's ``alg`` will be used.
         :type algorithm: str or None
-        :raises InvalidKeyError: If the key type (``kty``) is not found or unsupported, or if the curve (``crv``) is not found or unsupported.
+        :raises InvalidKeyError: If the key type (``kty``) is not found or unsupported, if the curve (``crv``) is not found or unsupported, or if the algorithm is ``none``.
         :raises MissingCryptographyError: If the algorithm requires ``cryptography`` to be installed and it is not available.
         :raises PyJWKError: If unable to find an algorithm for the key.
         """
         self._jwk_data = jwk_data
+        label = _jwk_label(self._jwk_data)
 
         kty = self._jwk_data.get("kty", None)
         if not kty:
-            raise InvalidKeyError(f"kty is not found: {self._jwk_data}")
+            raise InvalidKeyError(f"kty is not found{label}")
 
         if not algorithm and isinstance(self._jwk_data, dict):
             algorithm = self._jwk_data.get("alg", None)
 
-        if not algorithm:
+        declared = algorithm is not None and algorithm != ""
+        if not declared:
             # Determine alg with kty (and crv).
             crv = self._jwk_data.get("crv", None)
             if kty == "EC":
@@ -50,20 +71,29 @@ class PyJWK:
                 elif crv == "secp256k1":
                     algorithm = "ES256K"
                 else:
-                    raise InvalidKeyError(f"Unsupported crv: {crv}")
+                    raise InvalidKeyError(f"Unsupported crv{label}")
             elif kty == "RSA":
                 algorithm = "RS256"
             elif kty == "oct":
                 algorithm = "HS256"
             elif kty == "OKP":
                 if not crv:
-                    raise InvalidKeyError(f"crv is not found: {self._jwk_data}")
+                    raise InvalidKeyError(f"crv is not found{label}")
                 if crv == "Ed25519":
                     algorithm = "EdDSA"
                 else:
-                    raise InvalidKeyError(f"Unsupported crv: {crv}")
+                    raise InvalidKeyError(f"Unsupported crv{label}")
             else:
-                raise InvalidKeyError(f"Unsupported kty: {kty}")
+                raise InvalidKeyError(f"Unsupported kty{label}")
+
+        if not isinstance(algorithm, str):
+            raise PyJWKError(
+                f"Unable to find an algorithm for key{label}: "
+                f"alg must be a string, got {type(algorithm).__name__}"
+            )
+
+        if algorithm == "none":
+            raise InvalidKeyError('A JWK cannot use the "none" algorithm')
 
         if not has_crypto and algorithm in requires_cryptography:
             raise MissingCryptographyError(
@@ -71,12 +101,20 @@ class PyJWK:
             )
 
         self.algorithm_name = algorithm
+        # Algorithms a token verified with this key may use: the declared
+        # algorithm, or, when it was derived from the key type, any algorithm
+        # of that type.
+        self._accepted_algorithms = (
+            frozenset({algorithm})
+            if declared
+            else _ALGORITHMS_BY_DERIVED_ALGORITHM.get(algorithm, frozenset({algorithm}))
+        )
 
         try:
             self.Algorithm = get_default_algorithms()[algorithm]
         except KeyError:
             raise PyJWKError(
-                f"Unable to find an algorithm for key: {self._jwk_data}",
+                f"Unable to find an algorithm for key{label}: {algorithm!r}",
             ) from None
 
         try:

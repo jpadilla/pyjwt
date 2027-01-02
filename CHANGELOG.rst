@@ -4,12 +4,200 @@ Changelog
 All notable changes to this project will be documented in this file.
 This project adheres to `Semantic Versioning <https://semver.org/>`__.
 
-`Unreleased <https://github.com/jpadilla/pyjwt/compare/2.15.1...HEAD>`__
+`Unreleased <https://github.com/jpadilla/pyjwt/compare/2.16.0...HEAD>`__
 -------------------------------------------------------------------------
+
+`v2.16.0 <https://github.com/jpadilla/pyjwt/compare/2.15.1...2.16.0>`__
+-----------------------------------------------------------------------
+
+Security
+~~~~~~~~
+
+- Raise ``MissingRequiredClaimError`` for a token without a ``sub`` claim
+  when ``decode`` or ``decode_complete`` is given a ``subject``, as for
+  ``issuer`` and ``audience``. Such a token was accepted. Any ``subject``
+  other than ``None`` counts, including ``""``. Without ``subject``, or
+  with ``verify_sub`` off, a missing ``sub`` is still allowed. Code that
+  passes ``subject`` and accepts tokens without ``sub`` must now either
+  stop passing ``subject`` for them or catch the error. That includes code
+  that passes ``decode`` or ``decode_complete`` arguments by position in
+  the 2.9.0 order: since 2.10.0 the value given there as ``issuer`` (in
+  ``decode``) or ``leeway`` (in ``decode_complete``) is taken as
+  ``subject``. Pass those arguments by keyword.
+- ``PyJWKClient.get_signing_keys()``, and the lookups that use it, skip a
+  JWK whose ``key_ops`` doesn't allow ``verify``, such as one limited to
+  ``encrypt`` or ``sign``, or an empty list. A JWK whose ``key_ops`` isn't
+  a list of distinct strings is skipped too. A JWK without ``key_ops``, or
+  with ``"key_ops": null``, is kept as before. A public JWK made from
+  ``RSAAlgorithm.to_jwk()`` of a private key by removing the private
+  members keeps ``"key_ops": ["sign"]``, so it is now skipped: remove
+  ``key_ops`` or set it to ``["verify"]`` when publishing it. A token whose
+  ``kid`` names a skipped key is handled like one with an unknown ``kid``.
+  ``PyJWK`` and ``PyJWKSet`` don't check ``key_ops``.
+- On a ``PyJWT`` instance created with ``verify_signature: False``, a
+  ``decode`` or ``decode_complete`` call that checks the signature now also
+  checks ``exp``, ``nbf``, ``iat``, ``aud``, ``iss``, ``sub`` and ``jti``,
+  as 2.10.1 did. That includes calls with no ``options``, or with
+  ``options`` that leave out ``verify_signature``, which check the signature
+  as before. Since 2.11.0 such an instance left those claim checks off
+  unless they were turned on in the constructor, the call or
+  ``PyJWT.options``. A claim check that the constructor or the call sets,
+  such as ``verify_exp: False``, still applies, and a call with
+  ``verify_signature: False`` still skips the claim checks it doesn't set.
+  The ``PyJWT.options`` of such an instance still show the claim checks its
+  constructor turned off as ``False``. On such an instance, a claim check
+  that the constructor didn't set and that is later turned off by editing
+  ``PyJWT.options``, also by copying values into them, is turned back on by
+  a call that checks the signature, unless a subclass turns it off by
+  default. One that is turned on there stays on. Values copied from the
+  ``PyJWT.options`` of such an instance into a constructor, a call or the
+  ``PyJWT.options`` of an instance not created with
+  ``verify_signature: False`` count as set explicitly. An instance that did
+  not run this release's ``PyJWT.__init__``, such as one unpickled from an
+  earlier release, keeps the earlier behaviour. So does code that calls the
+  private ``_merge_options()`` itself as earlier releases did, such as a
+  copy of the earlier ``__init__`` body, or of the earlier
+  ``decode_complete`` body for calls that don't name ``verify_signature``.
+  ``decode_complete`` now passes ``_merge_options()`` a mapping that holds
+  the call's ``verify_signature``, never ``None``. A subclass that overrides
+  ``_merge_options()`` or ``_get_default_options()`` may check the same
+  claims as before, more or fewer, or raise ``KeyError``.
+- Compare an ``issuer`` that is not a ``str``, list, tuple, set or dict but
+  equals its own ``str()``, such as a ``collections.UserString`` or a lazy
+  string, with the ``iss`` claim as that text. It was tested with ``in``,
+  which for a ``UserString`` or a lazy string is a substring test. Such an
+  issuer also emits ``RemovedInPyjwt3Warning``; pass a ``str``. Any other
+  object is still tested with ``in``.
+- Compare an ``audience`` that is not a ``str``, list, tuple, set or dict
+  but equals its own ``str()``, such as a ``collections.UserString`` or a
+  lazy string, as one audience, that text. It was iterated as a sequence of
+  audiences, which for a ``UserString`` or a lazy string yields characters,
+  so its exact value did not match. With ``strict_aud`` such an audience
+  used to fail every token; it now matches its exact value. Such an
+  audience also emits ``RemovedInPyjwt3Warning``; pass a ``str``. Any other
+  iterable is still iterated.
+- ``PyJWKClient`` lookups of keys in the cached JWK Set no longer wait for
+  a refresh. Since 2.14.0, a refresh for an unknown ``kid`` held the
+  client's lock while it fetched, so every other lookup waited for the
+  request, including lookups of keys that were already cached. While the
+  endpoint hung, each waiting lookup for an unknown ``kid`` then made its
+  own request. Lookups for an unknown ``kid`` that wait for a refresh now
+  use its result instead of fetching again, so a lookup queued behind a
+  failed refresh raises ``PyJWKClientError`` for the missing key. Lookups
+  that wait for the fetch of an empty or expired cache likewise use its
+  result, and raise ``PyJWKClientConnectionError`` when it failed. The
+  refresh cooldown is unchanged: only a successful fetch starts it.
+- Decoding with a ``PyJWK`` now raises ``InvalidAlgorithmError`` when the
+  token's algorithm is disabled on the ``PyJWS``/``PyJWT`` instance. Raw
+  keys and encoding already refused disabled algorithms.
+- The HMAC raw-key check now also refuses OpenSSH security-key public keys
+  (``sk-ssh-ed25519@openssh.com`` and ``sk-ecdsa-sha2-nistp256@openssh.com``),
+  ML-DSA-44 and Ed25519 composite OpenSSH public keys
+  (``ssh-mldsa44-ed25519``) and PEM certificates labelled
+  ``X509 CERTIFICATE``, all of which ``cryptography`` loads as keys or
+  certificates.
+- Error messages from ``PyJWK``, ``ECAlgorithm.from_jwk`` and
+  ``OKPAlgorithm.from_jwk`` name the key by its ``kid``, ``kty`` and ``crv``
+  instead of including the JWK's members.
+- A ``PyJWKClient.fetch_data()`` override that raises, or that filters out
+  every key, no longer leaves the unfiltered key set it received in the JWK
+  Set cache, where the next cache hit would serve it. Only
+  ``get_jwk_set()`` writes the cache, with the key set it built from
+  ``fetch_data()``'s result. A failed refresh keeps the previously cached key
+  set.
+- RSA private JWKs must now include ``p``, ``q``, ``dp``, ``dq`` and ``qi``.
+  ``RSAAlgorithm.from_jwk`` used to accept a private JWK with only ``n``,
+  ``e`` and ``d`` and search for ``p`` and ``q``, a search whose run time the
+  key could make arbitrarily long. Such keys, and keys with only some of these
+  members, are now rejected with ``InvalidKeyError`` before any arithmetic
+  (``from_jwk`` previously raised ``ValueError`` for some of them). ``PyJWK``
+  raises the same error, while ``PyJWKSet`` and ``PyJWKClient`` skip the key
+  and raise ``PyJWKSetError`` only if no usable key is left. To keep using a
+  key you trust, recover its factors with cryptography's
+  ``rsa_recover_prime_factors``, compute the rest with ``rsa_crt_dmp1``,
+  ``rsa_crt_dmq1`` and ``rsa_crt_iqmp``, build the key with
+  ``RSAPrivateNumbers(...).private_key()`` and export it with
+  ``RSAAlgorithm.to_jwk``. ``to_jwk`` does not copy ``kid``, ``alg`` or
+  ``use``, so add them back, or a ``PS256`` key will load as ``RS256``.
+  ``jwt.algorithms`` no longer imports ``rsa_recover_prime_factors``,
+  ``rsa_crt_dmp1``, ``rsa_crt_dmq1`` or ``rsa_crt_iqmp``; import them from
+  ``cryptography.hazmat.primitives.asymmetric.rsa``.
+
+Added
+~~~~~
+
+- ``jwt.Key``, a prepared key bound to one algorithm, with ``Key.load()``
+  for HMAC secrets and PEM, OpenSSH or ``cryptography`` keys, and
+  ``Key.from_secret()`` to use an HMAC secret exactly as given, skipping the
+  check ``Key.load()`` makes for a secret that looks like a key. ``jwt.encode`` and
+  ``jwt.decode`` accept it as the ``key``, sign and verify only with its
+  algorithm, and do not need ``algorithms`` for it. By default both use the
+  algorithms of ``jwt.encode`` and ``jwt.decode``, including any added with
+  ``jwt.register_algorithm()``. Both take an optional ``jws`` argument, a
+  ``PyJWS`` or ``PyJWT`` instance, to use an algorithm registered on it. An instance refuses a ``Key`` whose algorithm is not the
+  one it has under that name.
+- ``Algorithm.is_asymmetric``, ``True`` for the built-in RSA, RSA-PSS, EC and
+  EdDSA algorithms and ``False`` for HMAC and ``none``.
+
+Deprecated
+~~~~~~~~~~
+
+- Passing ``encode`` or ``decode`` a key that is not a ``jwt.Key`` or a
+  ``PyJWK`` emits ``RemovedInPyjwt3Warning``. That covers ``str``/``bytes``
+  secrets, PEM and OpenSSH text, and ``cryptography`` key objects. PyJWT 3
+  will raise ``TypeError``. Load keys with ``jwt.Key.load()`` instead, or
+  with ``jwt.Key.from_secret()`` for an HMAC secret that ``load()`` refuses. Passing no key (``None``, ``""`` or ``b""``),
+  as when decoding without verification or encoding with ``alg`` ``none``,
+  does not emit it. The new "Migrating to PyJWT 3" docs page lists every
+  change.
+- Passing ``algorithms`` as a ``str``, such as ``algorithms="HS256"``, to
+  ``decode``, ``decode_complete`` or ``PyJWS()`` emits
+  ``RemovedInPyjwt3Warning``. In ``decode`` a ``str`` is matched by
+  substring, so ``"ES256K"`` also allows ``ES256``; ``PyJWS()`` splits it
+  into characters, which disables every algorithm. PyJWT 3 will raise
+  ``TypeError``. Pass a list instead. A value that is not a ``str``, list,
+  tuple, set or dict but equals its own ``str()``, such as a
+  ``collections.UserString`` or a lazy string, emits the same warning.
+- Decoding with signature verification, a ``str``/``bytes`` key and an
+  ``algorithms`` list that mixes HMAC and asymmetric algorithms emits the
+  new ``InsecureAlgorithmsWarning``, a ``UserWarning`` shown by default,
+  instead of the raw-key ``RemovedInPyjwt3Warning``.
+  PyJWT 3 will raise ``TypeError``, as for every raw key. Use
+  ``jwt.Key.load()``. ``HMACAlgorithm``
+  subclasses count as HMAC, and any algorithm with ``is_asymmetric = True``
+  counts as asymmetric. Only algorithms registered on the instance count,
+  so without ``cryptography`` only the raw-key warning is emitted. An
+  ``algorithms`` object without its own membership test, such as a
+  generator, is not checked.
+- Registering an ``Algorithm`` that does not set ``is_asymmetric`` to
+  ``True`` or ``False`` emits ``RemovedInPyjwt3Warning``. PyJWT 3 will
+  raise ``TypeError`` instead.
+- Passing ``algorithms`` that is not a collection, such as a generator,
+  an iterator or an object with only ``__contains__``, emits
+  ``RemovedInPyjwt3Warning``. PyJWT 3 will raise ``TypeError`` instead.
+  Lists, tuples, sets and other collections are unaffected.
+- Passing ``issuer`` or ``audience`` that is not a ``str`` or a list,
+  tuple, set or dict (any ``collections.abc.Set`` or ``Mapping``), such as
+  a ``deque``, a generator or a ``collections.UserString``, emits
+  ``RemovedInPyjwt3Warning``. PyJWT 3 will raise ``TypeError`` instead.
+  Such a value is checked as before, unless it equals its own ``str()``
+  (see Security). The warning is emitted before the ``iss`` or ``aud`` claim
+  is read. The ``TypeError`` for an ``audience`` that is not iterable now
+  has the same message as for ``issuer``.
 
 Fixed
 ~~~~~
 
+- Raise ``TypeError`` instead of ``InvalidIssuerError`` for an ``issuer``
+  that is neither a container nor an iterable, such as an ``int``, and for
+  one whose ``in`` test raises ``TypeError``. A ``bytes`` issuer or
+  ``audience`` raises ``TypeError`` too, instead of ``InvalidIssuerError``
+  or ``InvalidAudienceError``. An ``int`` or ``bytes`` value never matched
+  a token. An object that supports ``in``
+  only through ``__getitem__`` now raises ``TypeError`` too. The check that
+  ``issuer`` is a container or an iterable runs before the ``iss`` claim is
+  read, so it raises ``TypeError`` even when the claim is missing or not a
+  ``str``.
 - Raise ``InvalidKeyError`` instead of leaking ``cryptography``'s bare
   ``ValueError``, ``UnsupportedAlgorithm`` or ``UnicodeDecodeError`` when an
   EC or OKP key cannot be parsed, so that catching ``jwt.PyJWTError`` around
@@ -18,28 +206,75 @@ Fixed
   ``UnsupportedAlgorithm`` for an unsupported key type. No key that was
   rejected before is accepted now, or the reverse; only the exception type
   changes (`#1317 <https://github.com/jpadilla/pyjwt/pull/1317>`__).
-
 - Name the expected and actual key classes in the ``InvalidKeyError`` raised
   for a key of the wrong cryptographic family. The message previously
   embedded a ``<generator object ...>`` repr instead of the class names
   (`#1316 <https://github.com/jpadilla/pyjwt/pull/1316>`__).
-
 - Restore ``mypy`` compatibility with ``cryptography`` 51.0.0 and later, which
   added ``MLDSA44Ed25519PublicKey`` to ``SSHPublicKeyTypes`` but not to
   ``PublicKeyTypes``. Key handling at runtime is unchanged; an SSH key of an
   unsupported type was and still is rejected rather than accepted
   (`#1316 <https://github.com/jpadilla/pyjwt/pull/1316>`__).
-
+- Encoding with a falsy ``alg`` header, such as ``None`` or ``""``, now
+  writes the algorithm the token is signed with, instead of the falsy
+  value.
 - Raise ``InvalidKeyError`` instead of ``UnsupportedAlgorithm`` when an EC
   key uses a curve the cryptography backend doesn't support, and skip the
   P-192 tests on such backends (`#1153 <https://github.com/jpadilla/pyjwt/issues/1153>`__).
+- ``HMACAlgorithm.from_jwk`` now raises ``InvalidKeyError`` for an ``oct``
+  key without ``k``, and ``PyJWK`` raises ``InvalidKeyError`` for a key whose
+  algorithm is ``none``. ``PyJWKSet`` skips such members like other invalid
+  keys.
+- ``ECAlgorithm.from_jwk`` and ``OKPAlgorithm.from_jwk`` now raise
+  ``InvalidKeyError`` for a key on a curve the cryptography backend doesn't
+  support, as ``ECAlgorithm.prepare_key`` does, so ``PyJWKSet`` skips such
+  members.
+- ``JWKSetCache.get()`` and ``JWKSetCache.is_expired()`` no longer raise
+  ``AttributeError`` when another thread clears the cache with
+  ``put(None)`` while they run.
 
 Changed
 ~~~~~~~
 
+- The docs now say that the check for key material passed as an HMAC
+  secret is a best-effort guard, not a security boundary, and that binding
+  the key to its algorithm with ``jwt.Key``, one ``Key`` per algorithm, is
+  what prevents algorithm confusion.
+- ``PyJWK`` now requires a JWK's ``alg``, when present, to be a string; a
+  JSON ``null`` counts as missing. A missing or empty-string ``alg`` still
+  uses the algorithm derived from ``kty``. Any other value, including an
+  empty JSON array or object, ``0`` and ``false``, raises ``PyJWKError``.
+  ``PyJWKSet`` skips such members like other invalid keys.
+- When a ``PyJWK`` has no declared algorithm (no ``algorithm`` argument, and
+  no ``alg`` or an empty one in the JWK), decoding now accepts a token whose
+  algorithm fits the key type and is listed in ``algorithms``: ``RS256``,
+  ``RS384``, ``RS512``, ``PS256``, ``PS384`` or ``PS512`` for an RSA key, and
+  ``HS256``, ``HS384`` or ``HS512`` for an ``oct`` key. An algorithm other
+  than the one derived from the key type must also be registered on the
+  decoding ``PyJWS`` instance, and the signature is then verified with the
+  object registered for it; the derived algorithm need not be enabled
+  there. Previously only the key's own algorithm was accepted, as it still
+  is for keys with a declared algorithm, EC and OKP keys, calls without
+  ``algorithms``, and a ``PyJWK`` that did not run this release's
+  ``PyJWK.__init__``, such as one unpickled from an earlier release.
+- ``PyJWKClient.fetch_data()`` no longer writes the JWK Set cache or starts
+  the refresh cooldown; ``get_jwk_set()`` does both when it caches a fetched
+  key set. Call ``get_jwk_set(refresh=True)`` instead of ``fetch_data()`` to
+  warm or refresh the cache. A ``get_jwk_set()`` override that doesn't call
+  ``super().get_jwk_set()`` now has to write the cache itself, and a
+  replacement ``jwk_set_cache`` only receives parsed ``PyJWKSet`` values.
+  A ``fetch_data()`` override that checked the response by looking keys up
+  on its own client, or reading its cache, has to check the value
+  ``super().fetch_data()`` returns instead.
 - Add public ``jwt.decode`` regression coverage for AWS ALB-style padded
   ES256 tokens, including rejection of tampered payloads and signatures,
   in `#1211 <https://github.com/jpadilla/pyjwt/pull/1211>`__.
+- Add a conformance test suite built from the RFC 7515, RFC 7517, RFC 7520
+  and RFC 8037 examples and the Wycheproof JWS and JWK test vectors.
+- Docs: Examples load keys with ``jwt.Key.load()``, and leave out
+  ``algorithm`` and ``algorithms`` where the key sets them. The
+  passphrase-protected RSA key example now loads, and the certificate FAQ
+  no longer calls a ``private_key()`` method that certificates don't have.
 
 `v2.15.1 <https://github.com/jpadilla/pyjwt/compare/2.15.0...2.15.1>`__
 -----------------------------------------------------------------------
